@@ -80,6 +80,8 @@ type SidebarThread = {
   id: string;
   projectId: string;
   title: string | null;
+  titleFallback?: string | null;
+  parentThreadId?: string | null;
   updatedAt: number;
   isHidden?: boolean;
   hasPendingInteraction?: boolean;
@@ -408,10 +410,27 @@ function WorkspaceTabs() {
     });
   }, [environments, hiddenEnvs, threadEnvIds, createdIds, pinnedIds]);
 
+  // Subagents live in the sidebar nested under their parent session, so they
+  // must be attributed to the workspace their ROOT ancestor is in — even if
+  // the child thread's own environment differs (common when the parent moved
+  // workspaces after the subagent was spawned).
+  const resolveEnv = (t: SidebarThread, byId: Map<string, SidebarThread>): string | null => {
+    let cur = t;
+    const seen = new Set<string>();
+    while (cur.parentThreadId && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      const parent = byId.get(cur.parentThreadId);
+      if (!parent) break;
+      cur = parent;
+    }
+    return cur.environment?.id ?? t.environment?.id ?? null;
+  };
+
   const threadsByEnv = useMemo(() => {
     const map = new Map<string, SidebarThread[]>();
+    const byId = new Map(visibleThreads.map((t) => [t.id, t]));
     for (const t of visibleThreads) {
-      const envId = t.environment?.id;
+      const envId = resolveEnv(t, byId);
       if (!envId) continue;
       const arr = map.get(envId) ?? [];
       arr.push(t);
@@ -423,8 +442,9 @@ function WorkspaceTabs() {
 
   const envOfThread = useMemo(() => {
     const map = new Map<string, string>();
+    const byId = new Map(visibleThreads.map((t) => [t.id, t]));
     for (const t of visibleThreads) {
-      const envId = t.environment?.id;
+      const envId = resolveEnv(t, byId);
       if (envId) map.set(t.id, envId);
     }
     return map;
@@ -722,14 +742,23 @@ function WorkspaceTabs() {
       let visible = 1;
       if (activeEnv !== "") {
         visible = 0;
+        let rendered = 0;
         for (const link of section.querySelectorAll<HTMLAnchorElement>('a[href*="/threads/"]')) {
           const row = link.closest("li");
+          rendered++;
           if (!row || row.style.display !== "none") visible++;
         }
         // a section with a "new thread" action is never fully empty
         for (const btn of section.querySelectorAll<HTMLButtonElement>("button")) {
           if (/new (thread|chat)|новый (тред|диалог)/i.test(btn.textContent ?? "")) visible++;
         }
+        // The sidebar virtualizes long shelves: rows that are not mounted yet
+        // must never make us hide a section (that would hide new sessions).
+        // Only hide when the header states its total and we see ALL of them
+        // rendered and filtered out.
+        const totalM = label.match(/\((\d+)\)/);
+        const total = totalM ? Number(totalM[1]) : null;
+        if (total === null || rendered < total) visible = 1;
       }
       const hide = visible === 0;
       if (section.dataset.tabsTopFiltered !== "1" || section.dataset.tabsTopHidden !== (hide ? "1" : "0")) {
@@ -1208,7 +1237,7 @@ function WorkspaceTabs() {
                     background: t.hasPendingInteraction ? "#f87171" : t.runtimeStatus === "active" || t.runtimeStatus === "starting" ? "#fb923c" : "#4b5563",
                   }}
                 />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{t.title ?? t.id}</span>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{t.title ?? t.titleFallback ?? t.id}</span>
               </div>
             ))}
           </div>,
