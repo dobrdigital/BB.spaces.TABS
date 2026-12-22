@@ -473,6 +473,46 @@ function WorkspaceTabs() {
     else navigate.toCompose({ environmentId: envId });
   };
 
+  // Keyboard shortcuts: Alt+1..9 switches to the N-th workspace tab, Alt+0
+  // selects \"All\" (no filter). Ignored while typing in inputs.
+  const listRef = useRef(list);
+  listRef.current = list;
+  const actionsRef = useRef({ setActiveEnv, openWorkspace });
+  actionsRef.current = { setActiveEnv, openWorkspace };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (!/^[0-9]$/.test(e.key)) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      e.preventDefault();
+      if (e.key === "0") {
+        actionsRef.current.setActiveEnv("");
+        return;
+      }
+      const env = listRef.current[Number(e.key) - 1];
+      if (!env) return;
+      actionsRef.current.setActiveEnv(env.id);
+      actionsRef.current.openWorkspace(env.id);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  // Mouse wheel over the tab strip scrolls it horizontally (no scrollbar).
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.shiftKey || e.deltaY === 0) return;
+      if (el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
   const closeWorkspace = (envId: string) => {
     const prev = hiddenEnvs;
     const next = [...hiddenEnvs, envId];
@@ -482,7 +522,7 @@ function WorkspaceTabs() {
       setHiddenEnvs(prev);
       experimental_showErrorToast({ error, fallbackMessage: T.saveFail[lang] });
     });
-    if (activeEnv === envId) setActiveEnvState("");
+    if (activeEnv === envId) setActiveEnv("");
   };
 
   const restoreClosed = () => {
@@ -558,8 +598,11 @@ function WorkspaceTabs() {
         pickColor(created.id, colorMapRef.current);
         setColorTick((v) => v + 1);
         setCreatedIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
-        void rpc.call("addCreated", { envId: created.id }).catch(() => undefined);
+        void rpc.call("addCreated", { envId: created.id }).then((res) => {
+          if (aliveRef.current && Array.isArray(res?.createdIds)) setCreatedIds(res.createdIds);
+        }).catch(() => undefined);
         setEnvironments((prev) => [...(prev ?? []).filter((e) => e.id !== created.id), created]);
+        setActiveEnv(created.id);
         navigate.toCompose({ environmentId: created.id });
         // authoritative refetch (seq-guarded) — merges the created env back
         // if the fetch raced past it
@@ -898,14 +941,15 @@ function WorkspaceTabs() {
             key: "all",
             active: activeEnv === "",
             onClick: () => setActiveEnv(""),
-            title: tr(lang, "all"),
+            title: `${tr(lang, "all")} (Alt+0)`,
             label: tr(lang, "all"),
             maxWidth: 64,
           })}
-          {list.map((env) => {
+          {list.map((env, idx) => {
             const envThreads = threadsByEnv.get(env.id) ?? [];
             const state = workspaceState(envThreads);
             const isActive = env.id === activeEnv;
+            const envLabel = labelOf(env, envThreads);
             return pill({
               key: env.id,
               active: isActive,
@@ -915,7 +959,7 @@ function WorkspaceTabs() {
                 // last session of this workspace
                 openWorkspace(env.id);
               },
-              title: env.path ?? env.id,
+              title: `${envLabel}${env.path ? ` — ${env.path}` : ""}${idx < 9 ? ` (Alt+${idx + 1})` : ""}`,
               label: labelOf(env, envThreads),
               colorIdx: env.id,
               maxWidth: 190,

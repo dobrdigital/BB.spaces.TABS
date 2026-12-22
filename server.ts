@@ -1,6 +1,6 @@
-// tabs-top — plugin backend: shared tab state (hidden workspaces + colors)
-// in the plugin's server kv storage, so every window/browser sees the same
-// tab set. Frontend reads/writes it over RPC.
+// tabs-top — plugin backend: shared tab state (hidden workspaces, colors,
+// language, created space ids) in the plugin's server kv storage, so every
+// window/browser sees the same tab set. Frontend reads/writes it over RPC.
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 
@@ -10,46 +10,76 @@ export const rpcContract = defineRpcContract({
     output: z.object({
       hidden: z.array(z.string()),
       colors: z.record(z.string(), z.string()),
-      lang: z.enum(["en", "ru"]),
       createdIds: z.array(z.string()),
+      lang: z.enum(["en", "ru"]),
     }),
   },
   setHidden: {
-    input: z.object({ ids: z.array(z.string()) }),
+    input: z.object({ ids: z.array(z.string()).max(500) }),
     output: z.object({ hidden: z.array(z.string()) }),
   },
   setColor: {
-    input: z.object({ envId: z.string(), color: z.string() }),
+    input: z.object({ envId: z.string(), color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
     output: z.object({ colors: z.record(z.string(), z.string()) }),
   },
-  setLang: {
-    input: z.object({ lang: z.enum(["en", "ru"]) }),
-    output: z.object({ lang: z.enum(["en", "ru"]) }),
+  setCreated: {
+    input: z.object({ ids: z.array(z.string()).max(500) }),
+    output: z.object({ createdIds: z.array(z.string()) }),
   },
   addCreated: {
     input: z.object({ envId: z.string() }),
     output: z.object({ createdIds: z.array(z.string()) }),
   },
+  setLang: {
+    input: z.object({ lang: z.enum(["en", "ru"]) }),
+    output: z.object({ lang: z.enum(["en", "ru"]) }),
+  },
 });
+
+type TabState = {
+  hidden: string[];
+  colors: Record<string, string>;
+  createdIds: string[];
+  lang: "en" | "ru";
+};
 
 export default function createPlugin(bb: BbPluginApi) {
   const KEY = "tab-state";
-  type State = { hidden: string[]; colors: Record<string, string>; lang: "en" | "ru"; createdIds: string[] };
-  const read = async (): Promise<State> => {
-    try {
-      const raw = await bb.storage.kv.get<string>(KEY);
-      const parsed = raw ? JSON.parse(raw) : null;
-      return {
-        hidden: Array.isArray(parsed?.hidden) ? parsed.hidden.filter((v: unknown) => typeof v === "string") : [],
-        colors: parsed?.colors && typeof parsed.colors === "object" ? parsed.colors : {},
-        lang: parsed?.lang === "ru" ? "ru" : "en",
-        createdIds: Array.isArray(parsed?.createdIds) ? parsed.createdIds.filter((v: unknown) => typeof v === "string") : [],
-      };
-    } catch {
-      return { hidden: [], colors: {}, lang: "en", createdIds: [] };
+  // Serialize read-modify-write mutations: parallel setColor/setHidden from
+  // two windows must not overwrite each other.
+  let queue = Promise.resolve();
+
+  const read = async (): Promise<TabState> => {
+    // let read errors propagate: overwriting a good state with a default on a
+    // transient kv failure would lose all hidden/colors
+    const raw = await bb.storage.kv.get<string>(KEY);
+    if (!raw) return { hidden: [], colors: {}, createdIds: [], lang: "en" };
+    const parsed = JSON.parse(raw) as Partial<TabState>;
+    const colors: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed.colors ?? {})) {
+      if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) colors[k] = v;
     }
+    return {
+      hidden: [...new Set((parsed.hidden ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
+      colors,
+      createdIds: [...new Set((parsed.createdIds ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
+      lang: parsed.lang === "ru" ? "ru" : "en",
+    };
   };
-  const write = async (state: State) => {
+
+  // run a mutation against the latest state, serialized through the queue
+  const mutate = <T>(fn: (state: TabState) => T | Promise<T>): Promise<T> => {
+    const run = queue.then(async () => {
+      const state = await read();
+      const result = await fn(state);
+      await write(state);
+      return result;
+    });
+    queue = run.then(() => undefined, () => undefined);
+    return run as Promise<T>;
+  };
+
+  const write = async (state: TabState) => {
     await bb.storage.kv.set(KEY, JSON.stringify(state));
   };
 
@@ -58,28 +88,36 @@ export default function createPlugin(bb: BbPluginApi) {
       return read();
     },
     async setHidden({ ids }) {
-      const state = await read();
-      state.hidden = ids;
-      await write(state);
-      return { hidden: state.hidden };
+      return mutate((state) => {
+        state.hidden = ids;
+        return { hidden: state.hidden };
+      });
     },
     async setColor({ envId, color }) {
-      const state = await read();
-      state.colors[envId] = color;
-      await write(state);
-      return { colors: state.colors };
+      return mutate((state) => {
+        state.colors[envId] = color;
+        return { colors: state.colors };
+      });
     },
-    async setLang({ lang }) {
-      const state = await read();
-      state.lang = lang;
-      await write(state);
-      return { lang: state.lang };
+    async setCreated({ ids }) {
+      return mutate((state) => {
+        state.createdIds = ids;
+        return { createdIds: state.createdIds };
+      });
     },
     async addCreated({ envId }) {
-      const state = await read();
-      if (!state.createdIds.includes(envId)) state.createdIds.push(envId);
-      await write(state);
-      return { createdIds: state.createdIds };
+      return mutate((state) => {
+        if (!state.createdIds.includes(envId)) {
+          state.createdIds = [...state.createdIds, envId].slice(-500);
+        }
+        return { createdIds: state.createdIds };
+      });
+    },
+    async setLang({ lang }) {
+      return mutate((state) => {
+        state.lang = lang;
+        return { lang: state.lang };
+      });
     },
   });
 
