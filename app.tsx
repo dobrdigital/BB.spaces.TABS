@@ -491,16 +491,40 @@ function WorkspaceTabs() {
     });
   }, [currentThreadId, envOfThread]);
 
+  // Open the new-thread composer pinned to a workspace. Passing projectId is
+  // essential: environmentId alone is ignored when the composer currently
+  // points at another project (the new thread would land in the remembered
+  // workspace instead of the active tab).
+  const composeInEnv = (envId: string) => {
+    const envRow = (environments ?? []).find((e) => e.id === envId);
+    navigate.toCompose({
+      environmentId: envId,
+      ...(envRow?.projectId ? { projectId: envRow.projectId } : {}),
+    });
+  };
+
   const openWorkspace = (envId: string) => {
     const candidates = threadsByEnv.get(envId) ?? [];
     const remembered = lastThread[envId];
     const target = (remembered && candidates.some((t) => t.id === remembered) ? remembered : candidates[0]?.id) ?? null;
     // Seamless switch: if this workspace's thread is already open, only the
     // sidebar filter changes — zero navigation, zero redraw.
+    if (target && target !== currentThreadId) navigate.toThread(target);
     if (target && target === currentThreadId) return;
-    if (target) navigate.toThread(target);
-    else navigate.toCompose({ environmentId: envId });
+    if (!target) composeInEnv(envId);
   };
+
+  // A collapsed BB shelf ("Active (N)") does not even mount its rows, so
+  // new sessions would be invisible under the active tab. Expand it when the
+  // active workspace actually has threads. If the user collapses it again
+  // while staying on the same tab, we don't fight them (deps unchanged).
+  useEffect(() => {
+    if (activeEnv === "") return;
+    const envThreads = threadsByEnv.get(activeEnv);
+    if (!envThreads || envThreads.length === 0) return;
+    const btn = document.querySelector<HTMLButtonElement>('button[data-unparent-shelf="active"]');
+    if (btn && btn.getAttribute("aria-expanded") === "false") btn.click();
+  }, [activeEnv, threadsByEnv]);
 
   // Keyboard shortcuts: Alt+1..9 switches to the N-th workspace tab, Alt+0
   // selects \"All\" (no filter). Ignored while typing in inputs.
@@ -643,7 +667,7 @@ function WorkspaceTabs() {
         }).catch(() => undefined);
         setEnvironments((prev) => [...(prev ?? []).filter((e) => e.id !== created.id), created]);
         setActiveEnv(created.id);
-        navigate.toCompose({ environmentId: created.id });
+        navigate.toCompose({ environmentId: created.id, projectId: pid });
         // authoritative refetch (seq-guarded) — merges the created env back
         // if the fetch raced past it
         const seq = ++reqSeqRef.current;
@@ -772,8 +796,8 @@ function WorkspaceTabs() {
   // Hijack BB's own "New dialog" button while a workspace tab is active:
   // the composer must start in the ACTIVE workspace, not in the environment
   // it remembers from the previous thread.
-  const navRef = useRef(navigate);
-  navRef.current = navigate;
+  const composeRef = useRef(composeInEnv);
+  composeRef.current = composeInEnv;
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if ((activeEnvRef.current ?? "") === "") return;
@@ -782,7 +806,7 @@ function WorkspaceTabs() {
       if (!/^(new (thread|dialog)|новый (тред|диалог))$/i.test((btn.textContent ?? "").trim())) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      navRef.current.toCompose({ environmentId: activeEnvRef.current });
+      composeRef.current(activeEnvRef.current);
     };
     document.addEventListener("click", handler, true);
     return () => document.removeEventListener("click", handler, true);
@@ -1311,7 +1335,7 @@ function WorkspaceTabs() {
             </div>
             <div
               onClick={() => {
-                navigate.toCompose({ environmentId: menu.envId });
+                composeInEnv(menu.envId);
                 setMenu(null);
               }}
               style={{ padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap" }}
