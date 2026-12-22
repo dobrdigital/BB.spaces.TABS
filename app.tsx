@@ -1077,6 +1077,7 @@ function WorkspaceTabs() {
                 <div
                   key={envId}
                   onClick={() => {
+                    setActiveEnv(envId);
                     openWorkspace(envId);
                     setBurger(null);
                   }}
