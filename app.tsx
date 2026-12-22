@@ -24,6 +24,8 @@ const T = {
   dotsTitle: { en: "Tab menu", ru: "Меню вкладки" },
   changeColor: { en: "Change color", ru: "Сменить цвет" },
   rename: { en: "Rename workspace", ru: "Переименовать воркспейс" },
+  pin: { en: "Pin tab", ru: "Закрепить вкладку" },
+  unpin: { en: "Unpin tab", ru: "Открепить вкладку" },
   newWorkspace: { en: "New workspace", ru: "Новый воркспейс" },
   newThread: { en: "New thread", ru: "Новый тред" },
   closeWorkspace: { en: "Close workspace", ru: "Закрыть воркспейс" },
@@ -274,6 +276,8 @@ function WorkspaceTabs() {
   // Shared tab state (server kv): hidden workspaces + colors are the same in
   // every window/browser; activeEnv and lastThread stay per window.
   const [hiddenEnvs, setHiddenEnvs] = useState<string[]>([]);
+  const [createdIds, setCreatedIds] = useState<string[]>([]);
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const hiddenDirtyRef = useRef(false);
   const colorMapRef = useRef<ColorMap>({});
   const [colorTick, setColorTick] = useState(0);
@@ -337,6 +341,7 @@ function WorkspaceTabs() {
         if (cancelled) return;
         setHiddenEnvs(state.hidden);
         setCreatedIds(state.createdIds);
+        setPinnedIds(Array.isArray(state.pinned) ? state.pinned : []);
         colorMapRef.current = { ...state.colors };
         setLang(state.lang);
         setStateLoaded(true);
@@ -349,8 +354,6 @@ function WorkspaceTabs() {
       window.removeEventListener("focus", sync);
     };
   }, [rpc]);
-
-  const [createdIds, setCreatedIds] = useState<string[]>([]);
 
   // Fetch environments with pagination (>MAX_ENVS workspaces supported).
   const envIdsKey = useMemo(
@@ -391,13 +394,19 @@ function WorkspaceTabs() {
     () => new Set(visibleThreads.map((t) => t.environment?.id).filter((x): x is string => typeof x === "string")),
     [visibleThreads],
   );
-  const list = useMemo(
-    () =>
-      (environments ?? []).filter(
-        (env) => !(hiddenEnvs ?? []).includes(env.id) && (threadEnvIds.has(env.id) || (createdIds ?? []).includes(env.id)),
-      ),
-    [environments, hiddenEnvs, threadEnvIds, createdIds],
-  );
+  const list = useMemo(() => {
+    const rows = (environments ?? []).filter(
+      (env) => !(hiddenEnvs ?? []).includes(env.id) && (threadEnvIds.has(env.id) || (createdIds ?? []).includes(env.id)),
+    );
+    // Pinned tabs come first (in the order they were pinned); sorting is
+    // stable, so the rest keep the server order.
+    const pinIdx = new Map(pinnedIds.map((id, i) => [id, i]));
+    return rows.sort((a, b) => {
+      const pa = pinIdx.get(a.id) ?? Infinity;
+      const pb = pinIdx.get(b.id) ?? Infinity;
+      return pa === pb ? 0 : pa - pb;
+    });
+  }, [environments, hiddenEnvs, threadEnvIds, createdIds, pinnedIds]);
 
   const threadsByEnv = useMemo(() => {
     const map = new Map<string, SidebarThread[]>();
@@ -523,6 +532,17 @@ function WorkspaceTabs() {
       experimental_showErrorToast({ error, fallbackMessage: T.saveFail[lang] });
     });
     if (activeEnv === envId) setActiveEnv("");
+  };
+
+  const togglePin = (envId: string) => {
+    const prev = pinnedIds;
+    const next = prev.includes(envId) ? prev.filter((x) => x !== envId) : [...prev, envId];
+    setPinnedIds(next);
+    void rpc.call("setPinned", { ids: next }).catch((error) => {
+      if (!aliveRef.current) return;
+      setPinnedIds(prev);
+      experimental_showErrorToast({ error, fallbackMessage: T.saveFail[lang] });
+    });
   };
 
   const restoreClosed = () => {
@@ -837,6 +857,7 @@ function WorkspaceTabs() {
     status?: WorkspaceState;
     badge?: ReactNode;
     dots?: boolean;
+    pinned?: boolean;
     maxWidth?: number;
   }) => {
     // Width follows the label, capped; the color is stable per workspace
@@ -875,6 +896,15 @@ function WorkspaceTabs() {
       >
         {opts.status && <StatusDot state={opts.status} size={12} />}
         <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{opts.label}</span>
+        {opts.pinned && (
+          <span title={tr(lang, "pin")} style={{ display: "inline-flex", alignItems: "center", flexShrink: 0, opacity: 0.75 }}>
+            {/* Lucide pin (ISC license) */}
+            <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 17v5" />
+              <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+            </svg>
+          </span>
+        )}
         {opts.badge}
         {opts.dots && (
           <span
@@ -964,6 +994,7 @@ function WorkspaceTabs() {
               colorIdx: env.id,
               maxWidth: 190,
               dots: true,
+              pinned: pinnedIds.includes(env.id),
               status: state,
               badge:
                 isActive && envThreads.length > 0 ? (
@@ -1222,6 +1253,17 @@ function WorkspaceTabs() {
               onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
             >
               ✏️ {tr(lang, "rename")}
+            </div>
+            <div
+              onClick={() => {
+                togglePin(menu.envId);
+                setMenu(null);
+              }}
+              style={{ padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap" }}
+              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
+              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+            >
+              📌 {tr(lang, pinnedIds.includes(menu.envId) ? "unpin" : "pin")}
             </div>
             <div
               onClick={() => {

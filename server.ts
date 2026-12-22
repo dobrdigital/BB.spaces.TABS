@@ -11,6 +11,7 @@ export const rpcContract = defineRpcContract({
       hidden: z.array(z.string()),
       colors: z.record(z.string(), z.string()),
       createdIds: z.array(z.string()),
+      pinned: z.array(z.string()),
       lang: z.enum(["en", "ru"]),
     }),
   },
@@ -30,6 +31,10 @@ export const rpcContract = defineRpcContract({
     input: z.object({ envId: z.string() }),
     output: z.object({ createdIds: z.array(z.string()) }),
   },
+  setPinned: {
+    input: z.object({ ids: z.array(z.string()).max(500) }),
+    output: z.object({ pinned: z.array(z.string()) }),
+  },
   setLang: {
     input: z.object({ lang: z.enum(["en", "ru"]) }),
     output: z.object({ lang: z.enum(["en", "ru"]) }),
@@ -40,6 +45,7 @@ type TabState = {
   hidden: string[];
   colors: Record<string, string>;
   createdIds: string[];
+  pinned: string[];
   lang: "en" | "ru";
 };
 
@@ -53,7 +59,7 @@ export default function createPlugin(bb: BbPluginApi) {
     // let read errors propagate: overwriting a good state with a default on a
     // transient kv failure would lose all hidden/colors
     const raw = await bb.storage.kv.get<string>(KEY);
-    if (!raw) return { hidden: [], colors: {}, createdIds: [], lang: "en" };
+    if (!raw) return { hidden: [], colors: {}, createdIds: [], pinned: [], lang: "en" };
     const parsed = JSON.parse(raw) as Partial<TabState>;
     const colors: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed.colors ?? {})) {
@@ -63,6 +69,7 @@ export default function createPlugin(bb: BbPluginApi) {
       hidden: [...new Set((parsed.hidden ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
       colors,
       createdIds: [...new Set((parsed.createdIds ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
+      pinned: [...new Set((parsed.pinned ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
       lang: parsed.lang === "ru" ? "ru" : "en",
     };
   };
@@ -117,6 +124,12 @@ export default function createPlugin(bb: BbPluginApi) {
       return mutate((state) => {
         state.lang = lang;
         return { lang: state.lang };
+      });
+    },
+    async setPinned({ ids }) {
+      return mutate((state) => {
+        state.pinned = [...new Set(ids)].slice(0, 500);
+        return { pinned: state.pinned };
       });
     },
   });
