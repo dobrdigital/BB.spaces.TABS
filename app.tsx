@@ -115,6 +115,13 @@ function labelOf(env: EnvironmentRow, envThreads?: SidebarThread[]): string {
   return base;
 }
 
+function commonAncestor(nodes: Element[]): HTMLElement | null {
+  if (nodes.length < 2) return null;
+  let anc: HTMLElement | null = nodes[0].parentElement;
+  for (const n of nodes) while (anc && !anc.contains(n)) anc = anc.parentElement;
+  return anc;
+}
+
 function currentThreadIdFromLocation(): string | null {
   const m = window.location.pathname.match(/\/threads\/([a-zA-Z0-9_]+)/);
   return m ? m[1] : null;
@@ -725,8 +732,7 @@ function WorkspaceTabs() {
     sidebarObserverRef.current = observer;
     // scope to the sidebar root when possible: a fraction of the mutations
     // document.body would produce
-    const firstLink = document.querySelector('a[href*="/threads/"]');
-    const rootEl = firstLink ? firstLink.closest("aside") ?? firstLink.closest('[class*="sidebar"]') ?? document.body : document.body;
+    const rootEl = commonAncestor(Array.from(document.querySelectorAll('a[href*="/threads/"]'))) ?? document.body;
     sidebarRootRef.current = rootEl as HTMLElement;
     observer.observe(rootEl, { childList: true, subtree: true });
     return () => {
@@ -738,7 +744,7 @@ function WorkspaceTabs() {
         delete el.dataset.tabsTopHidden;
       }
     };
-  }, [activeEnv, envOfThread, envLabels]);
+  }, [activeEnv, envOfThread, envLabels, currentThreadId]);
 
   // Close popups on outside click / Escape / scroll of the tab scroller.
   useEffect(() => {
