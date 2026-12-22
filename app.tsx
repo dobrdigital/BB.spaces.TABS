@@ -287,7 +287,7 @@ function WorkspaceTabs() {
 
   const [activeEnv, setActiveEnvState] = useState<string>(() => {
     try {
-      return window.localStorage.getItem(STORAGE_KEY) ?? "";
+      return window.sessionStorage.getItem(STORAGE_KEY) ?? "";
     } catch {
       return "";
     }
@@ -295,8 +295,8 @@ function WorkspaceTabs() {
   const setActiveEnv = (envId: string) => {
     setActiveEnvState(envId);
     try {
-      if (envId === "") window.localStorage.removeItem(STORAGE_KEY);
-      else window.localStorage.setItem(STORAGE_KEY, envId);
+      if (envId === "") window.sessionStorage.removeItem(STORAGE_KEY);
+      else window.sessionStorage.setItem(STORAGE_KEY, envId);
     } catch {
       // private mode: session-only
     }
@@ -306,7 +306,7 @@ function WorkspaceTabs() {
   // tab reopens it (subagent/background threads never hijack the tab).
   const [lastThread, setLastThread] = useState<Record<string, string>>(() => {
     try {
-      const raw = window.localStorage.getItem(LAST_THREAD_KEY);
+      const raw = window.sessionStorage.getItem(LAST_THREAD_KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : {};
       return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
     } catch {
@@ -436,7 +436,7 @@ function WorkspaceTabs() {
     if (!(environments ?? []).some((e) => e.id === activeEnv) && !threadEnvIds.has(activeEnv)) {
       setActiveEnvState("");
       try {
-        window.localStorage.removeItem(STORAGE_KEY);
+        window.sessionStorage.removeItem(STORAGE_KEY);
       } catch {
         // session-only
       }
@@ -454,7 +454,7 @@ function WorkspaceTabs() {
       if (prev[envId] === currentThreadId) return prev;
       const next = { ...prev, [envId]: currentThreadId };
       try {
-        window.localStorage.setItem(LAST_THREAD_KEY, JSON.stringify(next));
+        window.sessionStorage.setItem(LAST_THREAD_KEY, JSON.stringify(next));
       } catch {
         // session-only
       }
