@@ -1002,7 +1002,11 @@ function WorkspaceTabs() {
             onClick: () => setActiveEnv(""),
             title: `${tr(lang, "all")} (Alt+0)`,
             label: tr(lang, "all"),
-            maxWidth: 64,
+            maxWidth: 84,
+            badge:
+              visibleThreads.length > 0 ? (
+                <span style={{ fontSize: 12, lineHeight: "16px", fontWeight: 100, color: "#ffffff", flexShrink: 0 }}>{visibleThreads.length}</span>
+              ) : null,
           })}
           {list.map((env, idx) => {
             const envThreads = threadsByEnv.get(env.id) ?? [];
