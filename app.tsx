@@ -901,6 +901,7 @@ function WorkspaceTabs() {
       <div
         key={opts.key}
         data-env={opts.colorIdx}
+        className={opts.active ? "tabs-top-active-tab" : undefined}
         onClick={opts.onClick}
         title={opts.title}
         style={pillStyle({ active: opts.active, dots: opts.dots, color: hex, maxWidth: opts.maxWidth })}

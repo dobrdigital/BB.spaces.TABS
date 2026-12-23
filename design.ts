@@ -16,6 +16,9 @@ export const ds = {
   sizes: {
     barHeight: 38,
     pillHeight: 26,
+    pillActiveHeight: 32,
+    tabRadius: 13,
+    tabFlare: 8,
     pillMaxWidth: 190,
     pillAllMaxWidth: 84,
     badgeSlotWidth: 18,
@@ -153,6 +156,25 @@ export const globalCss = `
 [data-tabs-scroller] { scrollbar-width: none; -ms-overflow-style: none; }
 [data-tabs-scroller]::-webkit-scrollbar { display: none; }
 @keyframes tabsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+/* Active tab: a browser-style tab anchored to the bar bottom — rounded top,
+   flat bottom and concave flares blending into the bar line. */
+.tabs-top-active-tab { border-radius: ${ds.sizes.tabRadius}px ${ds.sizes.tabRadius}px 0 0 !important; }
+.tabs-top-active-tab::before, .tabs-top-active-tab::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: ${ds.sizes.tabFlare}px;
+  height: ${ds.sizes.tabFlare}px;
+  pointer-events: none;
+}
+.tabs-top-active-tab::before {
+  left: -${ds.sizes.tabFlare}px;
+  background: radial-gradient(circle at 100% 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
+}
+.tabs-top-active-tab::after {
+  right: -${ds.sizes.tabFlare}px;
+  background: radial-gradient(circle at 0 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
+}
 .tabs-top-sidebar-badge {
   display: inline-flex;
   align-items: center;
@@ -211,6 +233,11 @@ export const style = {
     gap: ds.gaps.bar,
     minWidth: 0,
     flex: "1 1 auto",
+    height: "100%",
+    boxSizing: "border-box",
+    // bleed padding so the active tab's bottom flares are not clipped
+    padding: `0 ${ds.sizes.tabFlare}px`,
+    margin: `0 -${ds.sizes.tabFlare}px`,
     position: "relative",
     overflowX: "auto",
     overflowY: "hidden",
@@ -386,29 +413,34 @@ export const style = {
 };
 
 // Dynamic style builders that need state / data values.
-export const pillStyle = (opts: { active: boolean; dots?: boolean; color?: string | null; maxWidth?: number }): CSSProperties => ({
-  display: "flex",
-  alignItems: "center",
-  gap: ds.gaps.bar,
-  flexShrink: 0,
-  maxWidth: opts.maxWidth ?? ds.sizes.pillMaxWidth,
-  height: ds.sizes.pillHeight,
-  boxSizing: "border-box",
-  // Same height/padding/weight in active and idle state: switching tabs must
-  // not change a pill's size (otherwise the strip jumps).
-  padding: opts.dots ? ds.pill.paddingDots : ds.pill.paddingPlain,
-  borderRadius: ds.radii.pill,
-  cursor: "pointer",
-  fontSize: ds.typography.sizes.pill,
-  lineHeight: ds.typography.lineHeights.pill,
-  fontFamily: ds.typography.family,
-  userSelect: "none",
-  border: "1px solid transparent",
-  background: opts.active ? ds.colors.activeBg : opts.color ?? ds.colors.neutralPill,
-  color: opts.active ? ds.colors.activeText : opts.color ? ds.colors.pillText : ds.colors.pillTextMuted,
-  fontWeight: ds.typography.weights.semibold,
-  boxShadow: opts.active ? ds.shadows.pillActive : ds.shadows.none,
-});
+export const pillStyle = (opts: { active: boolean; dots?: boolean; color?: string | null; maxWidth?: number }): CSSProperties => {
+  const base: CSSProperties = {
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.bar,
+    flexShrink: 0,
+    maxWidth: opts.maxWidth ?? ds.sizes.pillMaxWidth,
+    height: opts.active ? ds.sizes.pillActiveHeight : ds.sizes.pillHeight,
+    boxSizing: "border-box",
+    // Same padding/weight in active and idle state: switching tabs must not
+    // change a pill's width (otherwise the strip jumps).
+    padding: opts.dots ? ds.pill.paddingDots : ds.pill.paddingPlain,
+    position: "relative",
+    borderRadius: opts.active ? `${ds.sizes.tabRadius}px ${ds.sizes.tabRadius}px 0 0` : ds.radii.pill,
+    alignSelf: opts.active ? "flex-end" : undefined,
+    cursor: "pointer",
+    fontSize: ds.typography.sizes.pill,
+    lineHeight: ds.typography.lineHeights.pill,
+    fontFamily: ds.typography.family,
+    userSelect: "none",
+    border: "1px solid transparent",
+    background: opts.active ? ds.colors.activeBg : opts.color ?? ds.colors.neutralPill,
+    color: opts.active ? ds.colors.activeText : opts.color ? ds.colors.pillText : ds.colors.pillTextMuted,
+    fontWeight: ds.typography.weights.semibold,
+    boxShadow: opts.active ? ds.shadows.pillActive : ds.shadows.none,
+  };
+  return opts.active ? ({ ...base, ["--tabs-tab-color"]: ds.colors.activeBg } as CSSProperties) : base;
+};
 
 export const menuPopupStyle = (extra: CSSProperties): CSSProperties => ({
   ...style.popup,
