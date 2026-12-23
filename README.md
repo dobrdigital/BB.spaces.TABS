@@ -1,4 +1,4 @@
-# tabs-top — BB workspace tabs
+# BB.spaces.TABS — BB workspace tabs
 
 Duet-style workspace tab bar pinned to the top of the BB window. One colored pill per workspace (environment), with agent status, per-tab menu, overflow burger, pinning and EN/RU UI.
 
