@@ -11,8 +11,8 @@ import { definePluginApp, experimental_showErrorToast, experimental_useSidebarTh
 import type { rpcContract } from "./server";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { ds, globalCss, interactions, menuItemStyle, palette, pillStyle, statusDotBase, statusDotInner, style, threadDotColor } from "./design";
 
-const BAR_HEIGHT = 38;
 const STORAGE_KEY = "tabs-top.activeEnv";
 const LAST_THREAD_KEY = "tabs-top.lastThread";
 const MAX_ENVS = 50;
@@ -46,12 +46,7 @@ const tr = (lang: Lang, key: keyof typeof T, n?: number): string => {
   return n === undefined ? v : v.replace("$", String(n));
 };
 
-// Standard web palette (CSS named colors), assigned randomly per workspace.
-const WEB_COLORS = [
-  "#ff6347", "#ff7f50", "#ffa07a", "#e9967a", "#ffd700", "#f4a460",
-  "#deb887", "#9acd32", "#20b2aa", "#40e0d0", "#7fffd4", "#87ceeb",
-  "#6495ed", "#b0c4de", "#9370db", "#da70d6", "#f08080", "#66cdaa",
-];
+
 
 type ColorMap = Record<string, string>;
 
@@ -60,7 +55,7 @@ const unpersistedColors = new Map<string, string>();
 
 function pickColor(envId: string, map: ColorMap): string {
   if (map[envId]) return map[envId];
-  const color = WEB_COLORS[Math.floor(Math.random() * WEB_COLORS.length)];
+  const color = palette[Math.floor(Math.random() * palette.length)];
   map[envId] = color;
   unpersistedColors.set(envId, color);
   return color;
@@ -176,21 +171,7 @@ function useCurrentThreadId(): string | null {
 }
 
 function ShellShift() {
-  return (
-    <style>{`
-#root {
-  --tabs-safe: env(safe-area-inset-top, 0px);
-  --bb-shell-height: calc(100dvh - ${BAR_HEIGHT}px - var(--tabs-safe)) !important;
-  height: calc(100% - ${BAR_HEIGHT}px - var(--tabs-safe)) !important;
-  /* transform keeps bb's fixed-position sidebar inside the shifted root,
-     so the sidebar header (project picker / new thread) moves down too */
-  transform: translateY(calc(${BAR_HEIGHT}px + var(--tabs-safe)));
-}
-[data-tabs-scroller] { scrollbar-width: none; -ms-overflow-style: none; }
-[data-tabs-scroller]::-webkit-scrollbar { display: none; }
-@keyframes tabsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-`}</style>
-  );
+  return <style>{globalCss}</style>;
 }
 
 type WorkspaceState = "idle" | "working" | "error";
@@ -208,30 +189,9 @@ function workspaceState(envThreads: SidebarThread[]): WorkspaceState {
 
 // Status dot: the black idle dot is the backing layer (bigger); green/red
 // render on top of it at the regular size.
-function StatusDot({ state, size = 12 }: { state: WorkspaceState; size?: number }) {
-  const inner = size * (2 / 3);
-  const styleFor = (s: WorkspaceState): React.CSSProperties | null => {
-    if (s === "working")
-      return { background: "#22c55e", boxShadow: "0 0 6px rgba(34,197,94,0.9)", animation: "tabsPulse 1.1s ease-in-out infinite" };
-    if (s === "error") return { background: "#f87171", boxShadow: "0 0 6px rgba(248,113,113,0.9)" };
-    return null;
-  };
-  const innerStyle = state === "idle" ? null : styleFor(state);
-  return (
-    <span
-      style={{
-        position: "relative",
-        width: size,
-        height: size,
-        borderRadius: 999,
-        background: "#000000",
-        flexShrink: 0,
-        display: "inline-block",
-      }}
-    >
-      {innerStyle && <span style={{ position: "absolute", inset: (size - inner) / 2, width: inner, height: inner, borderRadius: 999, ...innerStyle }} />}
-    </span>
-  );
+function StatusDot({ state, size = ds.sizes.statusDotSize }: { state: WorkspaceState; size?: number }) {
+  const innerStyle = statusDotInner(state, size);
+  return <span style={statusDotBase(size)}>{innerStyle && <span style={innerStyle} />}</span>;
 }
 
 class Boundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -242,26 +202,7 @@ class Boundary extends Component<{ children: ReactNode }, { error: string | null
   }
   render() {
     if (this.state.error) {
-      return (
-        <div
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 8,
-            zIndex: 2147483000,
-            pointerEvents: "auto",
-            marginTop: 4,
-            borderRadius: 8,
-            border: "1px solid rgba(239,68,68,0.6)",
-            background: "rgba(239,68,68,0.15)",
-            padding: "2px 8px",
-            fontSize: 12,
-            color: "#fca5a5",
-          }}
-        >
-          tabs-top error: {this.state.error}
-        </div>
-      );
+      return <div style={style.errorToast}>tabs-top error: {this.state.error}</div>;
     }
     return this.props.children;
   }
@@ -609,8 +550,8 @@ function WorkspaceTabs() {
     const current = map[envId];
     let color = current;
     do {
-      color = WEB_COLORS[Math.floor(Math.random() * WEB_COLORS.length)];
-    } while (WEB_COLORS.length > 1 && color === current);
+      color = palette[Math.floor(Math.random() * palette.length)];
+    } while (palette.length > 1 && color === current);
     const prevColor = current;
     map[envId] = color;
     unpersistedColors.set(envId, color);
@@ -707,7 +648,7 @@ function WorkspaceTabs() {
     let changed = false;
     for (const env of list) {
       if (!colorMapRef.current[env.id]) {
-        const color = WEB_COLORS[Math.floor(Math.random() * WEB_COLORS.length)];
+        const color = palette[Math.floor(Math.random() * palette.length)];
         colorMapRef.current[env.id] = color;
         unpersistedColors.set(env.id, color);
         changed = true;
@@ -756,13 +697,12 @@ function WorkspaceTabs() {
             const label = envLabels.get(env) ?? env.slice(0, 8);
             // Read the map only: a random fallback here would race the server
             // colors and persist a mismatched color from the filter callback.
-            const color = colorMapRef.current[env] ?? "#c9c9cf";
+            const color = colorMapRef.current[env] ?? ds.colors.pillTextMuted;
             let badge = meta.querySelector<HTMLElement>(":scope > [data-tabs-top-badge]");
             if (!badge) {
               badge = document.createElement("span");
               badge.dataset.tabsTopBadge = "1";
-              badge.style.cssText =
-                "display:inline-block;flex-shrink:0;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 6px;border-radius:999px;font-size:9px;line-height:11px;font-weight:700;pointer-events:none;color:#16161a;";
+              badge.className = "tabs-top-sidebar-badge";
               meta.appendChild(badge);
             }
             if (badge.dataset.env !== env || badge.dataset.color !== color || badge.textContent !== label) {
@@ -963,37 +903,14 @@ function WorkspaceTabs() {
         data-env={opts.colorIdx}
         onClick={opts.onClick}
         title={opts.title}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          flexShrink: 0,
-          maxWidth: opts.maxWidth ?? 190,
-          // Same padding/weight in active and idle state: switching tabs must
-          // not change a pill's width (otherwise the whole strip jumps).
-          padding: opts.dots ? "4px 4px 4px 8px" : "4px 12px",
-          borderRadius: 999,
-          cursor: "pointer",
-          fontSize: 12,
-          lineHeight: "16px",
-          userSelect: "none",
-          border: "1px solid transparent",
-          background: opts.active ? "#000000" : hex ?? "rgba(255,255,255,0.08)",
-          color: opts.active ? "#ffffff" : hex ? "#16161a" : "#c9c9cf",
-          fontWeight: 600,
-          boxShadow: opts.active ? "0 1px 6px rgba(0,0,0,0.4)" : "none",
-        }}
-        onMouseEnter={(e) => {
-          if (!opts.active) e.currentTarget.style.filter = "brightness(1.25)";
-        }}
-        onMouseLeave={(e) => {
-          if (!opts.active) e.currentTarget.style.filter = "none";
-        }}
+        style={pillStyle({ active: opts.active, dots: opts.dots, color: hex, maxWidth: opts.maxWidth })}
+        onMouseEnter={(e) => interactions.pillEnter(e, opts.active)}
+        onMouseLeave={interactions.pillLeave}
       >
-        {opts.status && <StatusDot state={opts.status} size={12} />}
-        <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{opts.label}</span>
+        {opts.status && <StatusDot state={opts.status} size={ds.sizes.statusDotSize} />}
+        <span style={style.pillLabel}>{opts.label}</span>
         {opts.pinned && (
-          <span title={tr(lang, "pin")} style={{ display: "inline-flex", alignItems: "center", flexShrink: 0, opacity: 0.75 }}>
+          <span title={tr(lang, "pin")} style={style.pinWrap}>
             {/* Lucide pin (ISC license) */}
             <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 17v5" />
@@ -1004,9 +921,7 @@ function WorkspaceTabs() {
         {opts.dots && opts.badge != null ? (
           // Fixed-width badge slot: count (idle) and chevron (active) have
           // different sizes and must not resize the pill.
-          <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, flexShrink: 0 }}>
-            {opts.badge}
-          </span>
+          <span style={style.pillBadgeSlot}>{opts.badge}</span>
         ) : (
           opts.badge
         )}
@@ -1015,13 +930,13 @@ function WorkspaceTabs() {
             onClick={(e) => {
               e.stopPropagation();
               const r = e.currentTarget.getBoundingClientRect();
-              const x = Math.max(8, Math.min(r.left, window.innerWidth - 210));
-              setMenu({ envId: opts.key, x, y: r.bottom + 6 });
+              const x = Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.menu));
+              setMenu({ envId: opts.key, x, y: r.bottom + ds.popup.gap });
             }}
             title={tr(lang, "dotsTitle")}
-            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 15, height: 15, opacity: 0.55, flexShrink: 0 }}
-            onMouseEnter={(e) => (e.currentTarget.style.opacity = "1")}
-            onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.55")}
+            style={style.pillDots}
+            onMouseEnter={interactions.dotsEnter}
+            onMouseLeave={interactions.dotsLeave}
           >
             {/* Lucide circle-ellipsis (ISC license, lucide-static v1.95.0) */}
             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1039,49 +954,16 @@ function WorkspaceTabs() {
   return createPortal(
     <>
       <ShellShift />
-      <div
-        style={{
-          position: "fixed",
-          top: "env(safe-area-inset-top, 0px)",
-          left: 0,
-          right: 0,
-          height: BAR_HEIGHT,
-          zIndex: 2147483000,
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          padding: "0 10px",
-          overflowY: "hidden",
-          background: "var(--surface-recessed-solid, rgba(20,20,24,0.98))",
-          borderBottom: "1px solid rgba(255,255,255,0.08)",
-        }}
-        data-colors={colorTick}
-      >
-        <div
-          ref={scrollerRef}
-          data-tabs-scroller=""
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 6,
-            minWidth: 0,
-            flex: "1 1 auto",
-            position: "relative",
-            overflowX: "auto",
-            overflowY: "hidden",
-          }}
-        >
+      <div style={style.bar} data-colors={colorTick}>
+        <div ref={scrollerRef} data-tabs-scroller="" style={style.scroller}>
           {pill({
             key: "all",
             active: activeEnv === "",
             onClick: () => setActiveEnv(""),
             title: `${tr(lang, "all")} (Alt+0)`,
             label: tr(lang, "all"),
-            maxWidth: 84,
-            badge:
-              visibleThreads.length > 0 ? (
-                <span style={{ fontSize: 12, lineHeight: "16px", fontWeight: 100, color: "#ffffff", flexShrink: 0 }}>{visibleThreads.length}</span>
-              ) : null,
+            maxWidth: ds.sizes.pillAllMaxWidth,
+            badge: visibleThreads.length > 0 ? <span style={style.pillCount}>{visibleThreads.length}</span> : null,
           })}
           {list.map((env, idx) => {
             const envThreads = threadsByEnv.get(env.id) ?? [];
@@ -1112,9 +994,9 @@ function WorkspaceTabs() {
                     onClick={(e) => {
                       e.stopPropagation();
                       const r = e.currentTarget.getBoundingClientRect();
-                      setThreadMenu({ envId: env.id, x: Math.max(8, Math.min(r.left, window.innerWidth - 260)), y: r.bottom + 6 });
+                      setThreadMenu({ envId: env.id, x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.thread)), y: r.bottom + ds.popup.gap });
                     }}
-                    style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", border: "none", background: "transparent", color: "#ffffff", cursor: "pointer", padding: 0, flexShrink: 0 }}
+                    style={style.chevronButton}
                   >
                     {/* Lucide chevron-down (ISC license, lucide-static v1.95.0) */}
                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
@@ -1122,12 +1004,12 @@ function WorkspaceTabs() {
                     </svg>
                   </button>
                 ) : envThreads.length > 0 ? (
-                  <span style={{ fontSize: 12, lineHeight: "16px", fontWeight: 100, color: "#ffffff" }}>{envThreads.length}</span>
+                  <span style={style.pillCount}>{envThreads.length}</span>
                 ) : null,
             });
           })}
         </div>
-        <div style={{ width: 1, alignSelf: "stretch", margin: "6px 2px", background: "rgba(255,255,255,0.14)", flexShrink: 0 }} />
+        <div style={style.divider} />
         <button
           type="button"
           onClick={() => {
@@ -1146,12 +1028,12 @@ function WorkspaceTabs() {
             }
             const ids = (cut.length > 0 ? cut : all).sort((a, b) => a.left - b.left).map((c) => c.id);
             const strip = (sc.parentElement as HTMLElement).getBoundingClientRect();
-            setBurger({ x: Math.max(8, strip.right - 200), y: strip.bottom + 6, ids });
+            setBurger({ x: Math.max(ds.sizes.edgeMargin, strip.right - ds.popup.clampWidths.burger), y: strip.bottom + ds.popup.gap, ids });
           }}
           title={tr(lang, "burgerTitle")}
-          style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, color: "#9a9aa2", background: "transparent", border: "none", cursor: "pointer", flexShrink: 0, padding: 0 }}
-          onMouseEnter={(e) => (e.currentTarget.style.color = "#e4e4e7")}
-          onMouseLeave={(e) => (e.currentTarget.style.color = "#9a9aa2")}
+          style={style.iconButton}
+          onMouseEnter={interactions.iconEnter}
+          onMouseLeave={interactions.iconLeave}
         >
           {/* Lucide menu (ISC license, lucide-static v1.95.0) */}
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1164,9 +1046,9 @@ function WorkspaceTabs() {
           type="button"
           onClick={() => createWorkspace()}
           title={tr(lang, "plusTitle")}
-          style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 22, height: 22, color: "#9a9aa2", background: "transparent", border: "none", cursor: "pointer", flexShrink: 0, padding: 0 }}
-          onMouseEnter={(e) => (e.currentTarget.style.color = "#e4e4e7")}
-          onMouseLeave={(e) => (e.currentTarget.style.color = "#9a9aa2")}
+          style={style.iconButton}
+          onMouseEnter={interactions.iconEnter}
+          onMouseLeave={interactions.iconLeave}
         >
           {/* Lucide circle-plus (ISC license, lucide-static v1.95.0) */}
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1180,7 +1062,7 @@ function WorkspaceTabs() {
             type="button"
             onClick={restoreClosed}
             title={`${tr(lang, "restore")} (${hiddenEnvs.length})`}
-            style={{ border: "1px dashed rgba(255,255,255,0.18)", background: "transparent", color: "#8e8e93", fontSize: 11, lineHeight: 1, padding: "4px 9px", borderRadius: 999, cursor: "pointer", flexShrink: 0 }}
+            style={style.restoreButton}
           >
             ⟳ {hiddenEnvs.length}
           </button>
@@ -1191,15 +1073,9 @@ function WorkspaceTabs() {
           <div
             data-tabs-popup=""
             style={{
-              position: "fixed",
-              left: Math.max(8, Math.min(renaming.x, window.innerWidth - 220)),
+              ...style.renamePopup,
+              left: Math.max(ds.sizes.edgeMargin, Math.min(renaming.x, window.innerWidth - ds.popup.clampWidths.rename)),
               top: renaming.y,
-              zIndex: 2147483002,
-              background: "#1c1c20",
-              border: "1px solid rgba(255,255,255,0.14)",
-              borderRadius: 10,
-              padding: 8,
-              boxShadow: "0 10px 28px rgba(0,0,0,0.55)",
             }}
           >
             <input
@@ -1213,7 +1089,7 @@ function WorkspaceTabs() {
                 }
                 if (e.key === "Escape") setRenaming(null);
               }}
-              style={{ width: 200, fontSize: 13, padding: "6px 8px", borderRadius: 7, border: "1px solid rgba(255,255,255,0.2)", background: "#101013", color: "#f4f4f5", outline: "none" }}
+              style={style.renameInput}
             />
           </div>,
           document.body,
@@ -1223,18 +1099,12 @@ function WorkspaceTabs() {
           <div
             data-tabs-popup=""
             style={{
-              position: "fixed",
-              right: Math.max(8, window.innerWidth - burger.x - 200),
+              ...style.popup,
+              right: Math.max(ds.sizes.edgeMargin, window.innerWidth - burger.x - ds.popup.clampWidths.burger),
               top: burger.y,
-              zIndex: 2147483002,
-              minWidth: 190,
-              maxHeight: "70vh",
+              minWidth: ds.sizes.burgerMinWidth,
+              maxHeight: ds.popup.maxHeightBurger,
               overflowY: "auto",
-              background: "#1c1c20",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: 10,
-              padding: 4,
-              boxShadow: "0 10px 28px rgba(0,0,0,0.55)",
             }}
           >
             <div
@@ -1244,9 +1114,9 @@ function WorkspaceTabs() {
                 void rpc.call("setLang", { lang: next }).catch(() => undefined);
                 setBurger(null);
               }}
-              style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap", borderBottom: "1px solid rgba(255,255,255,0.10)", marginBottom: 3 }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              style={style.menuItemLang}
+              onMouseEnter={interactions.menuItemEnter}
+              onMouseLeave={interactions.menuItemLeave}
             >
               🌐 {lang === "en" ? "Русский" : "English"}
             </div>
@@ -1264,13 +1134,13 @@ function WorkspaceTabs() {
                     openWorkspace(envId);
                     setBurger(null);
                   }}
-                  style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap" }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                  style={style.menuItem}
+                  onMouseEnter={interactions.menuItemEnter}
+                  onMouseLeave={interactions.menuItemLeave}
                 >
-                  <StatusDot state={state} size={8} />
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{labelOf(env, envThreads)}</span>
-                  {envThreads.length > 0 && <span style={{ fontSize: 10, color: "#8e8e93" }}>{envThreads.length}</span>}
+                  <StatusDot state={state} size={ds.sizes.statusDotSmallSize} />
+                  <span style={style.threadTitle}>{labelOf(env, envThreads)}</span>
+                  {envThreads.length > 0 && <span style={style.menuCount}>{envThreads.length}</span>}
                 </div>
               );
             })}
@@ -1282,18 +1152,12 @@ function WorkspaceTabs() {
           <div
             data-tabs-popup=""
             style={{
-              position: "fixed",
+              ...style.popup,
               left: threadMenu.x,
               top: threadMenu.y,
-              zIndex: 2147483002,
-              minWidth: 240,
-              maxHeight: "60vh",
+              minWidth: ds.sizes.threadMenuMinWidth,
+              maxHeight: ds.popup.maxHeightThread,
               overflowY: "auto",
-              background: "#1c1c20",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: 10,
-              padding: 4,
-              boxShadow: "0 10px 28px rgba(0,0,0,0.55)",
             }}
           >
             {(threadsByEnv.get(threadMenu.envId) ?? []).map((t) => (
@@ -1303,20 +1167,12 @@ function WorkspaceTabs() {
                   navigate.toThread(t.id);
                   setThreadMenu(null);
                 }}
-                style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: t.id === currentThreadId ? "#ffffff" : "#e4e4e7", fontWeight: t.id === currentThreadId ? 600 : 400, cursor: "pointer", whiteSpace: "nowrap", overflow: "hidden" }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
-                onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+                style={menuItemStyle(t.id === currentThreadId)}
+                onMouseEnter={interactions.menuItemEnter}
+                onMouseLeave={interactions.menuItemLeave}
               >
-                <span
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: 999,
-                    flexShrink: 0,
-                    background: t.hasPendingInteraction ? "#f87171" : t.runtimeStatus === "active" || t.runtimeStatus === "starting" ? "#fb923c" : "#4b5563",
-                  }}
-                />
-                <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{t.title ?? t.titleFallback ?? t.id}</span>
+                <span style={{ ...style.threadDot, background: threadDotColor(t.hasPendingInteraction, t.runtimeStatus) }} />
+                <span style={style.threadTitle}>{t.title ?? t.titleFallback ?? t.id}</span>
               </div>
             ))}
           </div>,
@@ -1326,27 +1182,16 @@ function WorkspaceTabs() {
         createPortal(
           <div
             data-tabs-popup=""
-            style={{
-              position: "fixed",
-              left: menu.x,
-              top: menu.y,
-              zIndex: 2147483002,
-              minWidth: 200,
-              background: "#1c1c20",
-              border: "1px solid rgba(255,255,255,0.12)",
-              borderRadius: 10,
-              padding: 4,
-              boxShadow: "0 10px 28px rgba(0,0,0,0.55)",
-            }}
+            style={{ ...style.popup, left: menu.x, top: menu.y, minWidth: ds.sizes.menuMinWidth }}
           >
             <div
               onClick={() => {
                 changeColor(menu.envId);
                 setMenu(null);
               }}
-              style={{ padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap" }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              style={style.menuItem}
+              onMouseEnter={interactions.menuItemEnter}
+              onMouseLeave={interactions.menuItemLeave}
             >
               🎨 {tr(lang, "changeColor")}
             </div>
@@ -1356,9 +1201,9 @@ function WorkspaceTabs() {
                 if (env) setRenaming({ envId: env.id, value: labelOf(env, threadsByEnv.get(env.id)), x: menu.x, y: menu.y });
                 setMenu(null);
               }}
-              style={{ padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap" }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              style={style.menuItem}
+              onMouseEnter={interactions.menuItemEnter}
+              onMouseLeave={interactions.menuItemLeave}
             >
               ✏️ {tr(lang, "rename")}
             </div>
@@ -1367,9 +1212,9 @@ function WorkspaceTabs() {
                 togglePin(menu.envId);
                 setMenu(null);
               }}
-              style={{ padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap" }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              style={style.menuItem}
+              onMouseEnter={interactions.menuItemEnter}
+              onMouseLeave={interactions.menuItemLeave}
             >
               📌 {tr(lang, pinnedIds.includes(menu.envId) ? "unpin" : "pin")}
             </div>
@@ -1378,9 +1223,9 @@ function WorkspaceTabs() {
                 createWorkspace();
                 setMenu(null);
               }}
-              style={{ padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap" }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              style={style.menuItem}
+              onMouseEnter={interactions.menuItemEnter}
+              onMouseLeave={interactions.menuItemLeave}
             >
               ⊕ {tr(lang, "newWorkspace")}
             </div>
@@ -1389,9 +1234,9 @@ function WorkspaceTabs() {
                 composeInEnv(menu.envId);
                 setMenu(null);
               }}
-              style={{ padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#e4e4e7", cursor: "pointer", whiteSpace: "nowrap" }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(255,255,255,0.08)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              style={style.menuItem}
+              onMouseEnter={interactions.menuItemEnter}
+              onMouseLeave={interactions.menuItemLeave}
             >
               🧵 {tr(lang, "newThread")}
             </div>
@@ -1400,9 +1245,9 @@ function WorkspaceTabs() {
                 closeWorkspace(menu.envId);
                 setMenu(null);
               }}
-              style={{ padding: "7px 10px", borderRadius: 7, fontSize: 12.5, color: "#f87171", cursor: "pointer", whiteSpace: "nowrap" }}
-              onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(248,113,113,0.12)")}
-              onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
+              style={style.menuItemDanger}
+              onMouseEnter={interactions.dangerItemEnter}
+              onMouseLeave={interactions.menuItemLeave}
             >
               ✕ {tr(lang, "closeWorkspace")}
             </div>

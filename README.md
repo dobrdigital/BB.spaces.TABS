@@ -43,5 +43,6 @@ English by default; switch to Russian in the burger menu (≡). The choice is st
 ## Structure
 
 - `app.tsx` — plugin UI (React), sidebar filter/badges, RPC calls
+- `design.ts` — design system: tokens (colors, sizes, radii, typography, shadows) and all style helpers
 - `server.ts` — RPC contract and kv-backed shared state (`getState`, `setHidden`, `setColor`, `setCreated`, `addCreated`, `setPinned`, `setLang`)
 - `package.json` — plugin metadata

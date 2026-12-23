@@ -1,0 +1,487 @@
+// BB.spaces.TABS — design system.
+//
+// Single source of truth for every visual value used by the plugin: colors,
+// typography, spacing, radii, shadows, sizes, z-index and the style objects /
+// helpers that app.tsx applies. app.tsx should not hard-code visual values.
+import type { CSSProperties } from "react";
+
+// Standard web palette (CSS named colors), assigned randomly per workspace.
+export const palette = [
+  "#ff6347", "#ff7f50", "#ffa07a", "#e9967a", "#ffd700", "#f4a460",
+  "#deb887", "#9acd32", "#20b2aa", "#40e0d0", "#7fffd4", "#87ceeb",
+  "#6495ed", "#b0c4de", "#9370db", "#da70d6", "#f08080", "#66cdaa",
+] as const;
+
+export const ds = {
+  sizes: {
+    barHeight: 38,
+    pillHeight: 26,
+    pillMaxWidth: 190,
+    pillAllMaxWidth: 84,
+    badgeSlotWidth: 18,
+    dotsSize: 15,
+    chevronSize: 14,
+    pinSize: 11,
+    statusDotSize: 12,
+    statusDotSmallSize: 8,
+    iconButtonSize: 22,
+    burgerIconSize: 18,
+    plusIconSize: 20,
+    menuMinWidth: 200,
+    burgerMinWidth: 190,
+    threadMenuMinWidth: 240,
+    renameInputWidth: 200,
+    edgeMargin: 8,
+  },
+  gaps: {
+    none: 0,
+    hairline: 1,
+    xs: 2,
+    sm: 4,
+    bar: 6,
+    menu: 8,
+  },
+  radii: {
+    sm: 7,
+    md: 8,
+    lg: 10,
+    pill: 999,
+  },
+  typography: {
+    family: "inherit",
+    sizes: {
+      badge: 9,
+      tiny: 10,
+      restore: 11,
+      status: 12,
+      pill: 12,
+      menu: 12.5,
+      input: 13,
+    },
+    weights: {
+      hairline: 100,
+      regular: 400,
+      medium: 500,
+      semibold: 600,
+      bold: 700,
+    },
+    lineHeights: {
+      badge: "11px",
+      pill: "16px",
+      restore: 1,
+    },
+  },
+  colors: {
+    activeBg: "#000000",
+    activeText: "#ffffff",
+    pillText: "#16161a",
+    pillTextMuted: "#c9c9cf",
+    neutralPill: "rgba(255,255,255,0.08)",
+    barBg: "var(--surface-recessed-solid, rgba(20,20,24,0.98))",
+    barBorder: "rgba(255,255,255,0.08)",
+    divider: "rgba(255,255,255,0.14)",
+    dividerSoft: "rgba(255,255,255,0.10)",
+    restoreBorder: "rgba(255,255,255,0.18)",
+    textMuted: "#8e8e93",
+    textIcon: "#9a9aa2",
+    textIconHover: "#e4e4e7",
+    textMenu: "#e4e4e7",
+    textInput: "#f4f4f5",
+    textCurrentThread: "#ffffff",
+    surface: "#1c1c20",
+    surfaceDeep: "#101013",
+    border: "rgba(255,255,255,0.12)",
+    borderStrong: "rgba(255,255,255,0.14)",
+    borderInput: "rgba(255,255,255,0.2)",
+    hover: "rgba(255,255,255,0.08)",
+    dangerText: "#f87171",
+    dangerTextSoft: "#fca5a5",
+    dangerHover: "rgba(248,113,113,0.12)",
+    dangerBorder: "rgba(239,68,68,0.6)",
+    dangerBg: "rgba(239,68,68,0.15)",
+    workingDot: "#22c55e",
+    workingGlow: "rgba(34,197,94,0.9)",
+    errorGlow: "rgba(248,113,113,0.9)",
+    threadDotActive: "#fb923c",
+    threadDotIdle: "#4b5563",
+    transparent: "transparent",
+  },
+  shadows: {
+    pillActive: "0 1px 6px rgba(0,0,0,0.4)",
+    popup: "0 10px 28px rgba(0,0,0,0.55)",
+    none: "none",
+  },
+  filters: {
+    pillHover: "brightness(1.25)",
+    none: "none",
+  },
+  zIndex: {
+    bar: 2147483000,
+    popup: 2147483002,
+  },
+  opacity: {
+    dots: 0.55,
+    dotsHover: 1,
+    pin: 0.75,
+  },
+  animations: {
+    pulse: "tabsPulse 1.1s ease-in-out infinite",
+  },
+  popup: {
+    maxHeightBurger: "70vh",
+    maxHeightThread: "60vh",
+    gap: 6,
+    clampWidths: { menu: 210, thread: 260, rename: 220, burger: 200 },
+  },
+  pill: {
+    paddingDots: "4px 4px 4px 8px",
+    paddingPlain: "4px 12px",
+  },
+} as const;
+
+// Global CSS injected once by ShellShift: shifts BB's shell down by the bar,
+// hides the tab strip scrollbar and defines the sidebar badge + pulse.
+export const globalCss = `
+#root {
+  --tabs-safe: env(safe-area-inset-top, 0px);
+  --bb-shell-height: calc(100dvh - ${ds.sizes.barHeight}px - var(--tabs-safe)) !important;
+  height: calc(100% - ${ds.sizes.barHeight}px - var(--tabs-safe)) !important;
+  /* transform keeps bb's fixed-position sidebar inside the shifted root,
+     so the sidebar header (project picker / new thread) moves down too */
+  transform: translateY(calc(${ds.sizes.barHeight}px + var(--tabs-safe)));
+}
+[data-tabs-scroller] { scrollbar-width: none; -ms-overflow-style: none; }
+[data-tabs-scroller]::-webkit-scrollbar { display: none; }
+@keyframes tabsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+.tabs-top-sidebar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: ${ds.sizes.pillHeight}px;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 10px;
+  border-radius: ${ds.radii.pill}px;
+  font-size: ${ds.typography.sizes.pill}px;
+  line-height: ${ds.typography.lineHeights.pill};
+  font-weight: ${ds.typography.weights.semibold};
+  pointer-events: none;
+  color: ${ds.colors.pillText};
+}
+`;
+
+export const style = {
+  errorToast: {
+    position: "fixed",
+    top: 0,
+    left: ds.sizes.edgeMargin,
+    zIndex: ds.zIndex.bar,
+    pointerEvents: "auto",
+    marginTop: ds.gaps.sm,
+    borderRadius: ds.radii.md,
+    border: `1px solid ${ds.colors.dangerBorder}`,
+    background: ds.colors.dangerBg,
+    padding: "2px 8px",
+    fontSize: ds.typography.sizes.status,
+    color: ds.colors.dangerTextSoft,
+  } as CSSProperties,
+
+  bar: {
+    position: "fixed",
+    top: "env(safe-area-inset-top, 0px)",
+    left: 0,
+    right: 0,
+    height: ds.sizes.barHeight,
+    zIndex: ds.zIndex.bar,
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.bar,
+    padding: "0 10px",
+    overflowY: "hidden",
+    background: ds.colors.barBg,
+    borderBottom: `1px solid ${ds.colors.barBorder}`,
+  } as CSSProperties,
+
+  scroller: {
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.bar,
+    minWidth: 0,
+    flex: "1 1 auto",
+    position: "relative",
+    overflowX: "auto",
+    overflowY: "hidden",
+  } as CSSProperties,
+
+  pillLabel: {
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  } as CSSProperties,
+
+  pillBadgeSlot: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: ds.sizes.badgeSlotWidth,
+    flexShrink: 0,
+  } as CSSProperties,
+
+  pillCount: {
+    fontSize: ds.typography.sizes.pill,
+    lineHeight: ds.typography.lineHeights.pill,
+    fontWeight: ds.typography.weights.hairline,
+    color: ds.colors.activeText,
+    flexShrink: 0,
+  } as CSSProperties,
+
+  pillDots: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: ds.sizes.dotsSize,
+    height: ds.sizes.dotsSize,
+    opacity: ds.opacity.dots,
+    flexShrink: 0,
+  } as CSSProperties,
+
+  pinWrap: {
+    display: "inline-flex",
+    alignItems: "center",
+    flexShrink: 0,
+    opacity: ds.opacity.pin,
+  } as CSSProperties,
+
+  chevronButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    border: "none",
+    background: ds.colors.transparent,
+    color: ds.colors.activeText,
+    cursor: "pointer",
+    padding: 0,
+    flexShrink: 0,
+  } as CSSProperties,
+
+  iconButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: ds.sizes.iconButtonSize,
+    height: ds.sizes.iconButtonSize,
+    color: ds.colors.textIcon,
+    background: ds.colors.transparent,
+    border: "none",
+    cursor: "pointer",
+    flexShrink: 0,
+    padding: 0,
+  } as CSSProperties,
+
+  divider: {
+    width: 1,
+    alignSelf: "stretch",
+    margin: `${ds.gaps.bar}px ${ds.gaps.xs}px`,
+    background: ds.colors.divider,
+    flexShrink: 0,
+  } as CSSProperties,
+
+  restoreButton: {
+    border: `1px dashed ${ds.colors.restoreBorder}`,
+    background: ds.colors.transparent,
+    color: ds.colors.textMuted,
+    fontSize: ds.typography.sizes.restore,
+    lineHeight: ds.typography.lineHeights.restore,
+    padding: "4px 9px",
+    borderRadius: ds.radii.pill,
+    cursor: "pointer",
+    flexShrink: 0,
+  } as CSSProperties,
+
+  popup: {
+    position: "fixed",
+    zIndex: ds.zIndex.popup,
+    background: ds.colors.surface,
+    border: `1px solid ${ds.colors.border}`,
+    borderRadius: ds.radii.lg,
+    padding: ds.gaps.sm,
+    boxShadow: ds.shadows.popup,
+  } as CSSProperties,
+
+  renamePopup: {
+    position: "fixed",
+    zIndex: ds.zIndex.popup,
+    background: ds.colors.surface,
+    border: `1px solid ${ds.colors.borderStrong}`,
+    borderRadius: ds.radii.lg,
+    padding: ds.gaps.menu,
+    boxShadow: ds.shadows.popup,
+  } as CSSProperties,
+
+  renameInput: {
+    width: ds.sizes.renameInputWidth,
+    fontSize: ds.typography.sizes.input,
+    padding: "6px 8px",
+    borderRadius: ds.radii.sm,
+    border: `1px solid ${ds.colors.borderInput}`,
+    background: ds.colors.surfaceDeep,
+    color: ds.colors.textInput,
+    outline: "none",
+  } as CSSProperties,
+
+  menuItem: {
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.menu,
+    padding: "7px 10px",
+    borderRadius: ds.radii.sm,
+    fontSize: ds.typography.sizes.menu,
+    color: ds.colors.textMenu,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  menuItemDanger: {
+    padding: "7px 10px",
+    borderRadius: ds.radii.sm,
+    fontSize: ds.typography.sizes.menu,
+    color: ds.colors.dangerText,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  menuItemLang: {
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.menu,
+    padding: "7px 10px",
+    borderRadius: ds.radii.sm,
+    fontSize: ds.typography.sizes.menu,
+    color: ds.colors.textMenu,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+    borderBottom: `1px solid ${ds.colors.dividerSoft}`,
+    marginBottom: 3,
+  } as CSSProperties,
+
+  menuCount: {
+    fontSize: ds.typography.sizes.tiny,
+    color: ds.colors.textMuted,
+  } as CSSProperties,
+
+  threadTitle: {
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  } as CSSProperties,
+
+  threadDot: {
+    width: 6,
+    height: 6,
+    borderRadius: ds.radii.pill,
+    flexShrink: 0,
+  } as CSSProperties,
+};
+
+// Dynamic style builders that need state / data values.
+export const pillStyle = (opts: { active: boolean; dots?: boolean; color?: string | null; maxWidth?: number }): CSSProperties => ({
+  display: "flex",
+  alignItems: "center",
+  gap: ds.gaps.bar,
+  flexShrink: 0,
+  maxWidth: opts.maxWidth ?? ds.sizes.pillMaxWidth,
+  height: ds.sizes.pillHeight,
+  boxSizing: "border-box",
+  // Same height/padding/weight in active and idle state: switching tabs must
+  // not change a pill's size (otherwise the strip jumps).
+  padding: opts.dots ? ds.pill.paddingDots : ds.pill.paddingPlain,
+  borderRadius: ds.radii.pill,
+  cursor: "pointer",
+  fontSize: ds.typography.sizes.pill,
+  lineHeight: ds.typography.lineHeights.pill,
+  fontFamily: ds.typography.family,
+  userSelect: "none",
+  border: "1px solid transparent",
+  background: opts.active ? ds.colors.activeBg : opts.color ?? ds.colors.neutralPill,
+  color: opts.active ? ds.colors.activeText : opts.color ? ds.colors.pillText : ds.colors.pillTextMuted,
+  fontWeight: ds.typography.weights.semibold,
+  boxShadow: opts.active ? ds.shadows.pillActive : ds.shadows.none,
+});
+
+export const menuPopupStyle = (extra: CSSProperties): CSSProperties => ({
+  ...style.popup,
+  ...extra,
+});
+
+export const menuItemStyle = (active = false): CSSProperties => ({
+  ...style.menuItem,
+  ...(active ? { color: ds.colors.textCurrentThread, fontWeight: ds.typography.weights.semibold } : { fontWeight: ds.typography.weights.regular }),
+  overflow: "hidden",
+});
+
+export const statusDotBase = (size: number): CSSProperties => ({
+  position: "relative",
+  width: size,
+  height: size,
+  borderRadius: ds.radii.pill,
+  background: ds.colors.activeBg,
+  flexShrink: 0,
+  display: "inline-block",
+});
+
+export const statusDotInner = (state: "idle" | "working" | "error", size: number): CSSProperties | null => {
+  const inner = size * (2 / 3);
+  const common: CSSProperties = {
+    position: "absolute",
+    inset: (size - inner) / 2,
+    width: inner,
+    height: inner,
+    borderRadius: ds.radii.pill,
+  };
+  if (state === "working") return { ...common, background: ds.colors.workingDot, boxShadow: `0 0 6px ${ds.colors.workingGlow}`, animation: ds.animations.pulse };
+  if (state === "error") return { ...common, background: ds.colors.dangerText, boxShadow: `0 0 6px ${ds.colors.errorGlow}` };
+  return null;
+};
+
+export const threadDotColor = (hasPendingInteraction?: boolean, runtimeStatus?: string | null): string => {
+  if (hasPendingInteraction) return ds.colors.dangerText;
+  if (runtimeStatus === "active" || runtimeStatus === "starting") return ds.colors.threadDotActive;
+  return ds.colors.threadDotIdle;
+};
+
+// Hover interactions (colors/filters kept in the design system too).
+type HoverTarget = { currentTarget: HTMLElement };
+export const interactions = {
+  pillEnter: (e: HoverTarget, active: boolean) => {
+    if (!active) e.currentTarget.style.filter = ds.filters.pillHover;
+  },
+  pillLeave: (e: HoverTarget) => {
+    e.currentTarget.style.filter = ds.filters.none;
+  },
+  menuItemEnter: (e: HoverTarget) => {
+    e.currentTarget.style.background = ds.colors.hover;
+  },
+  menuItemLeave: (e: HoverTarget) => {
+    e.currentTarget.style.background = ds.colors.transparent;
+  },
+  dangerItemEnter: (e: HoverTarget) => {
+    e.currentTarget.style.background = ds.colors.dangerHover;
+  },
+  dangerItemLeave: (e: HoverTarget) => {
+    e.currentTarget.style.background = ds.colors.transparent;
+  },
+  iconEnter: (e: HoverTarget) => {
+    e.currentTarget.style.color = ds.colors.textIconHover;
+  },
+  iconLeave: (e: HoverTarget) => {
+    e.currentTarget.style.color = ds.colors.textIcon;
+  },
+  dotsEnter: (e: HoverTarget) => {
+    e.currentTarget.style.opacity = String(ds.opacity.dotsHover);
+  },
+  dotsLeave: (e: HoverTarget) => {
+    e.currentTarget.style.opacity = String(ds.opacity.dots);
+  },
+};
