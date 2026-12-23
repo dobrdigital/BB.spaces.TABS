@@ -344,7 +344,12 @@ function WorkspaceTabs() {
         setHiddenEnvs(state.hidden);
         setCreatedIds(state.createdIds);
         setPinnedIds(Array.isArray(state.pinned) ? state.pinned : []);
+        // Replace local colors with the authoritative server map and drop any
+        // random picks made before the state arrived (they must not be saved
+        // over server colors).
+        unpersistedColors.clear();
         colorMapRef.current = { ...state.colors };
+        setColorTick((v) => v + 1);
         setLang(state.lang);
         setStateLoaded(true);
       }).catch(() => undefined);
@@ -698,7 +703,7 @@ function WorkspaceTabs() {
   // Assign colors to workspaces missing one (side effect in an effect, not
   // render) and persist newly assigned ones to the server kv.
   useEffect(() => {
-    if (list.length === 0) return;
+    if (!stateLoaded || list.length === 0) return;
     let changed = false;
     for (const env of list) {
       if (!colorMapRef.current[env.id]) {
@@ -716,11 +721,15 @@ function WorkspaceTabs() {
         void rpc.call("setColor", { envId, color }).catch(() => undefined);
       }
     }
-  }, [list, rpc]);
+  }, [list, rpc, stateLoaded]);
 
   const applyFilter = () => {
     const { activeEnv, envOfThread, envLabels } = filterDeps.current;
-    const rows = (sidebarRootRef.current || document).querySelectorAll<HTMLElement>("li");
+    const root = sidebarRootRef.current || document;
+    if (activeEnv !== "") {
+      for (const b of root.querySelectorAll<HTMLElement>("[data-tabs-top-badge]")) b.remove();
+    }
+    const rows = root.querySelectorAll<HTMLElement>("li");
     for (const li of rows) {
       const link = li.querySelector<HTMLAnchorElement>('a[href*="/threads/"]');
       if (link) {
@@ -729,10 +738,41 @@ function WorkspaceTabs() {
         const threadId = m ? m[1] : null;
         const env = threadId ? envOfThread.get(threadId) ?? null : null;
         const hide = activeEnv !== "" && env !== null && env !== activeEnv;
-        if (li.dataset.tabsTopFiltered === "1" && li.dataset.tabsTopHidden === (hide ? "1" : "0")) continue;
-        li.dataset.tabsTopFiltered = "1";
-        li.dataset.tabsTopHidden = hide ? "1" : "0";
-        li.style.display = hide ? "none" : "";
+        if (li.dataset.tabsTopFiltered !== "1" || li.dataset.tabsTopHidden !== (hide ? "1" : "0")) {
+          li.dataset.tabsTopFiltered = "1";
+          li.dataset.tabsTopHidden = hide ? "1" : "0";
+          li.style.display = hide ? "none" : "";
+        }
+        // On the "All" tab every session row gets a mini workspace pill in
+        // the workspace's own color so mixed lists stay readable.
+        if (activeEnv === "" && env) {
+          const card = li.querySelector<HTMLElement>(":scope > [data-drag-visual] > [data-parent-card]");
+          const meta = card
+            ? Array.from(card.children).find(
+                (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains("text-2xs") && el.classList.contains("mt-0.5"),
+              )
+            : undefined;
+          if (meta) {
+            const label = envLabels.get(env) ?? env.slice(0, 8);
+            // Read the map only: a random fallback here would race the server
+            // colors and persist a mismatched color from the filter callback.
+            const color = colorMapRef.current[env] ?? "#c9c9cf";
+            let badge = meta.querySelector<HTMLElement>(":scope > [data-tabs-top-badge]");
+            if (!badge) {
+              badge = document.createElement("span");
+              badge.dataset.tabsTopBadge = "1";
+              badge.style.cssText =
+                "display:inline-block;flex-shrink:0;max-width:78px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 6px;border-radius:999px;font-size:9px;line-height:11px;font-weight:700;pointer-events:none;color:#16161a;";
+              meta.appendChild(badge);
+            }
+            if (badge.dataset.env !== env || badge.dataset.color !== color || badge.textContent !== label) {
+              badge.dataset.env = env;
+              badge.dataset.color = color;
+              badge.textContent = label;
+              badge.style.background = color;
+            }
+          }
+        }
         continue;
       }
       const text = (li.textContent ?? "").trim();
@@ -859,8 +899,9 @@ function WorkspaceTabs() {
         delete el.dataset.tabsTopFiltered;
         delete el.dataset.tabsTopHidden;
       }
+      for (const b of (rootEl as HTMLElement).querySelectorAll<HTMLElement>("[data-tabs-top-badge]")) b.remove();
     };
-  }, [activeEnv, envOfThread, envLabels, currentThreadId]);
+  }, [activeEnv, envOfThread, envLabels, currentThreadId, colorTick]);
 
   // Close popups on outside click / Escape / scroll of the tab scroller.
   useEffect(() => {
