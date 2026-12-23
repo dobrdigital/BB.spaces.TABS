@@ -167,13 +167,15 @@ export const globalCss = `
   height: ${ds.sizes.tabFlare}px;
   pointer-events: none;
 }
+/* Left flare: solid near the tab's side (right edge) and baseline, arc cut
+   from the top-left; right flare is the mirror image. */
 .tabs-top-active-tab::before {
   left: -${ds.sizes.tabFlare}px;
-  background: radial-gradient(circle at 100% 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
+  background: radial-gradient(circle at 0 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
 }
 .tabs-top-active-tab::after {
   right: -${ds.sizes.tabFlare}px;
-  background: radial-gradient(circle at 0 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
+  background: radial-gradient(circle at 100% 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
 }
 .tabs-top-sidebar-badge {
   display: inline-flex;
