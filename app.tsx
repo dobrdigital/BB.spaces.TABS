@@ -969,7 +969,9 @@ function WorkspaceTabs() {
           gap: 6,
           flexShrink: 0,
           maxWidth: opts.maxWidth ?? 190,
-          padding: opts.dots ? (opts.active ? "5px 5px 5px 9px" : "4px 4px 4px 8px") : opts.active ? "5px 12px" : "4px 12px",
+          // Same padding/weight in active and idle state: switching tabs must
+          // not change a pill's width (otherwise the whole strip jumps).
+          padding: opts.dots ? "4px 4px 4px 8px" : "4px 12px",
           borderRadius: 999,
           cursor: "pointer",
           fontSize: 12,
@@ -978,7 +980,7 @@ function WorkspaceTabs() {
           border: "1px solid transparent",
           background: opts.active ? "#000000" : hex ?? "rgba(255,255,255,0.08)",
           color: opts.active ? "#ffffff" : hex ? "#16161a" : "#c9c9cf",
-          fontWeight: opts.active ? 600 : 500,
+          fontWeight: 600,
           boxShadow: opts.active ? "0 1px 6px rgba(0,0,0,0.4)" : "none",
         }}
         onMouseEnter={(e) => {
@@ -999,7 +1001,15 @@ function WorkspaceTabs() {
             </svg>
           </span>
         )}
-        {opts.badge}
+        {opts.dots && opts.badge != null ? (
+          // Fixed-width badge slot: count (idle) and chevron (active) have
+          // different sizes and must not resize the pill.
+          <span style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 18, flexShrink: 0 }}>
+            {opts.badge}
+          </span>
+        ) : (
+          opts.badge
+        )}
         {opts.dots && (
           <span
             onClick={(e) => {
