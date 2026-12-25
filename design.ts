@@ -35,6 +35,9 @@ export const ds = {
     burgerMinWidth: 190,
     threadMenuMinWidth: 240,
     renameInputWidth: 200,
+    swatchSize: 18,
+    paletteColumns: 6,
+    palettePopupWidth: 162,
     edgeMargin: 8,
   },
   gaps: {
@@ -379,6 +382,33 @@ export const style = {
     outline: "none",
   } as CSSProperties,
 
+  searchInput: {
+    width: "100%",
+    boxSizing: "border-box",
+    fontSize: ds.typography.sizes.pill,
+    padding: "5px 8px",
+    marginBottom: ds.gaps.sm,
+    borderRadius: ds.radii.sm,
+    border: `1px solid ${ds.colors.borderInput}`,
+    background: ds.colors.surfaceDeep,
+    color: ds.colors.textInput,
+    outline: "none",
+  } as CSSProperties,
+
+  paletteGrid: {
+    display: "grid",
+    gridTemplateColumns: `repeat(${ds.sizes.paletteColumns}, ${ds.sizes.swatchSize}px)`,
+    gap: ds.gaps.bar,
+    padding: ds.gaps.sm,
+  } as CSSProperties,
+
+  paletteEmpty: {
+    padding: "10px",
+    fontSize: ds.typography.sizes.pill,
+    color: ds.colors.textMuted,
+    textAlign: "center",
+  } as CSSProperties,
+
   menuItem: {
     display: "flex",
     alignItems: "center",
@@ -465,6 +495,19 @@ export const pillStyle = (opts: { active: boolean; dots?: boolean; color?: strin
 export const menuPopupStyle = (extra: CSSProperties): CSSProperties => ({
   ...style.popup,
   ...extra,
+});
+
+export const swatchStyle = (color: string, selected: boolean): CSSProperties => ({
+  width: ds.sizes.swatchSize,
+  height: ds.sizes.swatchSize,
+  boxSizing: "border-box",
+  padding: 0,
+  borderRadius: ds.radii.pill,
+  background: color,
+  border: selected ? `2px solid ${ds.colors.activeText}` : `1px solid ${ds.colors.restoreBorder}`,
+  cursor: "pointer",
+  outline: "none",
+  flexShrink: 0,
 });
 
 export const menuItemStyle = (active = false): CSSProperties => ({

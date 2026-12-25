@@ -7,8 +7,9 @@ Duet-style workspace tabs pinned to the top of the BB window: one colored pill p
 - **Workspace tabs** — one colored pill per workspace/environment. Click switches the sidebar filter to that workspace and opens its last thread; if the thread is already open nothing navigates.
 - **Status dot** — black idle, blinking green while working, red on error / pending interaction.
 - **Counters** — white session count on each tab; the **All** tab shows the total number of sessions.
-- **Chevron menu** (active tab) — the workspace's threads, including subagents nested under their parent session.
-- **Tab menu** (⋯) — change color, rename (inline input), pin/unpin, new workspace, new thread, close workspace.
+- **Chevron menu** (active tab) — the workspace's threads, including subagents nested under their parent session, with live search by title or id.
+- **Color palette** — pick any of the 18 palette colors (or a random one) from the tab menu.
+- **Tab menu** (⋯) — color palette, rename (inline input), pin/unpin, new workspace, new thread, close workspace.
 - **Pinned tabs** — pinned tabs come first; state is shared across windows via the plugin server kv.
 - **Burger** (≡) — tabs that do not fit the bar, plus the UI language switch (English / Русский).
 - **⊕ New workspace** — creates a new `SPACE N` workspace in the personal project and activates it.

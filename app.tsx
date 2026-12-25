@@ -11,7 +11,7 @@ import { definePluginApp, experimental_showErrorToast, experimental_useSidebarTh
 import type { rpcContract } from "./server";
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ds, globalCss, interactions, menuItemStyle, palette, pillStyle, statusDotBase, statusDotInner, style, threadDotColor } from "./design";
+import { ds, globalCss, interactions, menuItemStyle, palette, pillStyle, statusDotBase, statusDotInner, style, swatchStyle, threadDotColor } from "./design";
 
 const STORAGE_KEY = "tabs-top.activeEnv";
 const LAST_THREAD_KEY = "tabs-top.lastThread";
@@ -23,6 +23,10 @@ const T = {
   all: { en: "All", ru: "Все" },
   dotsTitle: { en: "Tab menu", ru: "Меню вкладки" },
   changeColor: { en: "Change color", ru: "Сменить цвет" },
+  colorTitle: { en: "Tab color", ru: "Цвет вкладки" },
+  randomColor: { en: "Random color", ru: "Случайный цвет" },
+  searchThreads: { en: "Search sessions…", ru: "Поиск сессий…" },
+  noSessions: { en: "No sessions found", ru: "Сессии не найдены" },
   rename: { en: "Rename workspace", ru: "Переименовать воркспейс" },
   pin: { en: "Pin tab", ru: "Закрепить вкладку" },
   unpin: { en: "Unpin tab", ru: "Открепить вкладку" },
@@ -273,6 +277,8 @@ function WorkspaceTabs() {
   const [threadMenu, setThreadMenu] = useState<{ envId: string; x: number; y: number } | null>(null);
   const [burger, setBurger] = useState<{ x: number; y: number; ids: string[] } | null>(null);
   const [renaming, setRenaming] = useState<{ envId: string; value: string; x: number; y: number } | null>(null);
+  const [paletteFor, setPaletteFor] = useState<{ envId: string; x: number; y: number } | null>(null);
+  const [threadQuery, setThreadQuery] = useState("");
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const creatingRef = useRef(false);
   const reqSeqRef = useRef(0);
@@ -581,13 +587,15 @@ function WorkspaceTabs() {
     });
   };
 
-  const changeColor = (envId: string) => {
+  const changeColor = (envId: string, chosen?: string) => {
     const map = colorMapRef.current;
     const current = map[envId];
-    let color = current;
-    do {
-      color = palette[Math.floor(Math.random() * palette.length)];
-    } while (palette.length > 1 && color === current);
+    let color = chosen ?? current;
+    if (!chosen) {
+      do {
+        color = palette[Math.floor(Math.random() * palette.length)];
+      } while (palette.length > 1 && color === current);
+    }
     const prevColor = current;
     map[envId] = color;
     unpersistedColors.set(envId, color);
@@ -908,12 +916,14 @@ function WorkspaceTabs() {
 
   // Close popups on outside click / Escape / scroll of the tab scroller.
   useEffect(() => {
-    if (!menu && !burger && !threadMenu && !renaming) return;
+    if (!menu && !burger && !threadMenu && !renaming && !paletteFor) return;
     const close = () => {
       setMenu(null);
       setBurger(null);
       setThreadMenu(null);
       setRenaming(null);
+      setPaletteFor(null);
+      setThreadQuery("");
     };
     const onClick = (e: MouseEvent) => {
       if ((e.target as Element | null)?.closest?.("[data-tabs-popup]")) return;
@@ -940,10 +950,15 @@ function WorkspaceTabs() {
       window.removeEventListener("resize", close);
       window.removeEventListener("scroll", onScroll, true);
     };
-  }, [menu, burger, threadMenu, renaming]);
+  }, [menu, burger, threadMenu, renaming, paletteFor]);
 
   const activeThread = visibleThreads.find((t) => t.id === currentThreadId);
   const activeThreadEnv = activeThread?.environment?.id ?? null;
+  const threadMenuAll = threadMenu ? threadsByEnv.get(threadMenu.envId) ?? [] : [];
+  const threadMenuQuery = threadQuery.trim().toLowerCase();
+  const threadMenuItems = threadMenuQuery
+    ? threadMenuAll.filter((t) => `${t.title ?? t.titleFallback ?? ""} ${t.id}`.toLowerCase().includes(threadMenuQuery))
+    : threadMenuAll;
 
   const pill = (opts: {
     key: string;
@@ -1059,6 +1074,7 @@ function WorkspaceTabs() {
                     onClick={(e) => {
                       e.stopPropagation();
                       const r = e.currentTarget.getBoundingClientRect();
+                      setThreadQuery("");
                       setThreadMenu({ envId: env.id, x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.thread)), y: clampPopupY(r.bottom + ds.popup.gap) });
                     }}
                     style={style.chevronButton}
@@ -1225,21 +1241,90 @@ function WorkspaceTabs() {
               overflowY: "auto",
             }}
           >
-            {(threadsByEnv.get(threadMenu.envId) ?? []).map((t) => (
-              <div
-                key={t.id}
-                onClick={() => {
-                  navigate.toThread(t.id);
+            <input
+              autoFocus
+              value={threadQuery}
+              onChange={(e) => setThreadQuery(e.target.value)}
+              placeholder={tr(lang, "searchThreads")}
+              style={style.searchInput}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
                   setThreadMenu(null);
-                }}
-                style={menuItemStyle(t.id === currentThreadId)}
-                onMouseEnter={interactions.menuItemEnter}
-                onMouseLeave={interactions.menuItemLeave}
-              >
-                <span style={{ ...style.threadDot, background: threadDotColor(t.hasPendingInteraction, t.runtimeStatus) }} />
-                <span style={style.threadTitle}>{t.title ?? t.titleFallback ?? t.id}</span>
-              </div>
-            ))}
+                  setThreadQuery("");
+                }
+                if (e.key === "Enter" && threadMenuItems[0]) {
+                  navigate.toThread(threadMenuItems[0].id);
+                  setThreadMenu(null);
+                  setThreadQuery("");
+                }
+              }}
+            />
+            {threadMenuItems.length === 0 ? (
+              <div style={style.paletteEmpty}>{tr(lang, "noSessions")}</div>
+            ) : (
+              threadMenuItems.map((t) => (
+                <div
+                  key={t.id}
+                  onClick={() => {
+                    navigate.toThread(t.id);
+                    setThreadMenu(null);
+                    setThreadQuery("");
+                  }}
+                  style={menuItemStyle(t.id === currentThreadId)}
+                  onMouseEnter={interactions.menuItemEnter}
+                  onMouseLeave={interactions.menuItemLeave}
+                >
+                  <span style={{ ...style.threadDot, background: threadDotColor(t.hasPendingInteraction, t.runtimeStatus) }} />
+                  <span style={style.threadTitle}>{t.title ?? t.titleFallback ?? t.id}</span>
+                </div>
+              ))
+            )}
+          </div>,
+          document.body,
+        )}
+      {paletteFor &&
+        createPortal(
+          <div
+            data-tabs-popup=""
+            style={{
+              ...style.popup,
+              left: Math.max(ds.sizes.edgeMargin, Math.min(paletteFor.x, window.innerWidth - ds.sizes.palettePopupWidth - ds.sizes.edgeMargin)),
+              top: paletteFor.y,
+              width: ds.sizes.palettePopupWidth,
+            }}
+          >
+            <div style={{ padding: "4px 6px 2px", fontSize: ds.typography.sizes.restore, color: ds.colors.textMuted }}>
+              {tr(lang, "colorTitle")}
+            </div>
+            <div style={style.paletteGrid}>
+              {palette.map((color) => {
+                const selected = colorMapRef.current[paletteFor.envId] === color;
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    title={color}
+                    aria-label={color}
+                    style={swatchStyle(color, selected)}
+                    onClick={() => {
+                      changeColor(paletteFor.envId, color);
+                      setPaletteFor(null);
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div
+              onClick={() => {
+                changeColor(paletteFor.envId);
+                setPaletteFor(null);
+              }}
+              style={style.menuItem}
+              onMouseEnter={interactions.menuItemEnter}
+              onMouseLeave={interactions.menuItemLeave}
+            >
+              🎲 {tr(lang, "randomColor")}
+            </div>
           </div>,
           document.body,
         )}
@@ -1251,7 +1336,7 @@ function WorkspaceTabs() {
           >
             <div
               onClick={() => {
-                changeColor(menu.envId);
+                setPaletteFor({ envId: menu.envId, x: menu.x, y: menu.y });
                 setMenu(null);
               }}
               style={style.menuItem}
