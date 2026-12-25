@@ -15,6 +15,7 @@ export const palette = [
 export const ds = {
   sizes: {
     barHeight: 38,
+    barBorderWidth: 2,
     pillHeight: 26,
     pillActiveHeight: 32,
     tabRadius: 13,
@@ -81,7 +82,7 @@ export const ds = {
     pillTextMuted: "#c9c9cf",
     neutralPill: "rgba(255,255,255,0.08)",
     barBg: "var(--surface-recessed-solid, rgba(20,20,24,0.98))",
-    barBorder: "rgba(255,255,255,0.08)",
+    barBorder: "#000000",
     divider: "rgba(255,255,255,0.14)",
     dividerSoft: "rgba(255,255,255,0.10)",
     restoreBorder: "rgba(255,255,255,0.18)",
@@ -219,6 +220,7 @@ export const style = {
     left: 0,
     right: 0,
     height: ds.sizes.barHeight,
+    boxSizing: "border-box",
     zIndex: ds.zIndex.bar,
     display: "flex",
     alignItems: "center",
@@ -226,7 +228,8 @@ export const style = {
     padding: "0 10px",
     overflowY: "hidden",
     background: ds.colors.barBg,
-    borderBottom: `1px solid ${ds.colors.barBorder}`,
+    // Full-width black line under the tabs.
+    borderBottom: `${ds.sizes.barBorderWidth}px solid ${ds.colors.barBorder}`,
   } as CSSProperties,
 
   scroller: {
