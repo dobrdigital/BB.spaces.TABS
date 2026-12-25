@@ -91,6 +91,7 @@ type EnvironmentRow = {
   path: string | null;
   projectId: string;
   hostId?: string;
+  status?: string | null;
   environmentProviderId?: string | null;
 };
 
@@ -189,8 +190,8 @@ function workspaceState(envThreads: SidebarThread[]): WorkspaceState {
 
 // Status dot: the black idle dot is the backing layer (bigger); green/red
 // render on top of it at the regular size.
-function StatusDot({ state, size = ds.sizes.statusDotSize }: { state: WorkspaceState; size?: number }) {
-  const innerStyle = statusDotInner(state, size);
+function StatusDot({ state, size = ds.sizes.statusDotSize, onDark = false }: { state: WorkspaceState; size?: number; onDark?: boolean }) {
+  const innerStyle = statusDotInner(state, size, onDark);
   return <span style={statusDotBase(size)}>{innerStyle && <span style={innerStyle} />}</span>;
 }
 
@@ -202,7 +203,14 @@ class Boundary extends Component<{ children: ReactNode }, { error: string | null
   }
   render() {
     if (this.state.error) {
-      return <div style={style.errorToast}>tabs-top error: {this.state.error}</div>;
+      return (
+        <div style={style.errorToast}>
+          <span>tabs-top error: {this.state.error}</span>
+          <button type="button" style={style.retryButton} onClick={() => this.setState({ error: null })}>
+            Retry
+          </button>
+        </div>
+      );
     }
     return this.props.children;
   }
@@ -276,10 +284,16 @@ function WorkspaceTabs() {
   langRef.current = lang;
 
   // Load shared state once + resync on window focus (other windows may have
-  // changed hidden tabs or colors meanwhile).
+  // changed hidden tabs or colors meanwhile). A failed initial load retries
+  // after 3s instead of silently keeping defaults forever.
   useEffect(() => {
     let cancelled = false;
-    const sync = () => {
+    let retryTimer: number | undefined;
+    const load = () => {
+      if (retryTimer !== undefined) {
+        window.clearTimeout(retryTimer);
+        retryTimer = undefined;
+      }
       rpc.call("getState", null).then((state) => {
         if (cancelled) return;
         setHiddenEnvs(state.hidden);
@@ -293,13 +307,17 @@ function WorkspaceTabs() {
         setColorTick((v) => v + 1);
         setLang(state.lang);
         setStateLoaded(true);
-      }).catch(() => undefined);
+      }).catch(() => {
+        if (cancelled) return;
+        retryTimer = window.setTimeout(load, 3000);
+      });
     };
-    sync();
-    window.addEventListener("focus", sync);
+    load();
+    window.addEventListener("focus", load);
     return () => {
       cancelled = true;
-      window.removeEventListener("focus", sync);
+      if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+      window.removeEventListener("focus", load);
     };
   }, [rpc]);
 
@@ -343,6 +361,8 @@ function WorkspaceTabs() {
     [visibleThreads],
   );
   const list = useMemo(() => {
+    // Closed tabs must not flash before the server state arrives.
+    if (!stateLoaded) return [];
     const rows = (environments ?? []).filter(
       (env) => !(hiddenEnvs ?? []).includes(env.id) && (threadEnvIds.has(env.id) || (createdIds ?? []).includes(env.id)),
     );
@@ -354,7 +374,22 @@ function WorkspaceTabs() {
       const pb = pinIdx.get(b.id) ?? Infinity;
       return pa === pb ? 0 : pa - pb;
     });
-  }, [environments, hiddenEnvs, threadEnvIds, createdIds, pinnedIds]);
+  }, [environments, hiddenEnvs, threadEnvIds, createdIds, pinnedIds, stateLoaded]);
+
+  // Drop hidden ids of workspaces that no longer exist so the restore counter
+  // does not grow with ghosts.
+  useEffect(() => {
+    if (!stateLoaded || environments === null || environments.length === 0) return;
+    const ids = new Set((environments ?? []).map((e) => e.id));
+    for (const t of visibleThreads) {
+      if (t.environment?.id) ids.add(t.environment.id);
+    }
+    const pruned = hiddenEnvs.filter((id) => ids.has(id));
+    if (pruned.length !== hiddenEnvs.length) {
+      setHiddenEnvs(pruned);
+      void rpc.call("setHidden", { ids: pruned }).catch(() => undefined);
+    }
+  }, [stateLoaded, environments, hiddenEnvs, visibleThreads, rpc]);
 
   // Subagents live in the sidebar nested under their parent session, so they
   // must be attributed to the workspace their ROOT ancestor is in — even if
@@ -450,13 +485,14 @@ function WorkspaceTabs() {
   };
 
   const openWorkspace = (envId: string) => {
+    // Seamless switch: if a thread of this workspace is already open, only the
+    // sidebar filter changes — zero navigation, zero redraw. This also covers
+    // the active thread not being in the plugin's thread list yet.
+    if (currentThreadId && envOfThread.get(currentThreadId) === envId) return;
     const candidates = threadsByEnv.get(envId) ?? [];
     const remembered = lastThread[envId];
     const target = (remembered && candidates.some((t) => t.id === remembered) ? remembered : candidates[0]?.id) ?? null;
-    // Seamless switch: if this workspace's thread is already open, only the
-    // sidebar filter changes — zero navigation, zero redraw.
     if (target && target !== currentThreadId) navigate.toThread(target);
-    if (target && target === currentThreadId) return;
     if (!target) composeInEnv(envId);
   };
 
@@ -514,7 +550,7 @@ function WorkspaceTabs() {
 
   const closeWorkspace = (envId: string) => {
     const prev = hiddenEnvs;
-    const next = [...hiddenEnvs, envId];
+    const next = prev.includes(envId) ? prev : [...prev, envId];
     setHiddenEnvs(next);
     void rpc.call("setHidden", { ids: next }).catch((error) => {
       if (!aliveRef.current) return;
@@ -584,10 +620,12 @@ function WorkspaceTabs() {
   const createWorkspace = (name?: string) => {
     if (creatingRef.current) return;
     creatingRef.current = true;
-    // The personal-workspace provider only serves its own project — create
-    // in the project of an existing personal env (template).
-    const template = (environments ?? []).find((e) => e.environmentProviderId === "personal-workspace");
-    const pid = template?.projectId ?? null;
+    // The personal-workspace provider only serves its own project — create in
+    // the project of a healthy personal env (template). Skip broken/destroyed
+    // environments so a leftover error entry cannot produce a 400.
+    const personal = (environments ?? []).filter((e) => e.environmentProviderId === "personal-workspace");
+    const template = personal.find((e) => e.status !== "error" && e.status !== "destroyed" && e.status !== "retiring");
+    const pid = template?.projectId ?? personal.find((e) => e.projectId)?.projectId ?? null;
     if (!pid) {
       creatingRef.current = false;
       navigate.toCompose({});
@@ -602,33 +640,39 @@ function WorkspaceTabs() {
         provider: { id: "personal-workspace", inputs: null },
         ...(template?.hostId ? { machine: { type: "existing" as const, hostId: template.hostId } } : {}),
       })
-      .then((env) => {
-        if (!aliveRef.current) return;
-        const created = env as EnvironmentRow;
-        pickColor(created.id, colorMapRef.current);
-        setColorTick((v) => v + 1);
-        setCreatedIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
-        void rpc.call("addCreated", { envId: created.id }).then((res) => {
-          if (aliveRef.current && Array.isArray(res?.createdIds)) setCreatedIds(res.createdIds);
-        }).catch(() => undefined);
-        setEnvironments((prev) => [...(prev ?? []).filter((e) => e.id !== created.id), created]);
-        setActiveEnv(created.id);
-        navigate.toCompose({ environmentId: created.id, projectId: pid });
-        // authoritative refetch (seq-guarded) — merges the created env back
-        // if the fetch raced past it
-        const seq = ++reqSeqRef.current;
-        return sdk.environments.list({ limit: MAX_ENVS }).then((rows) => {
-          if (!aliveRef.current || seq !== reqSeqRef.current) return;
-          const fetched = rows as EnvironmentRow[];
-          setEnvironments((prev) =>
-            fetched.some((e) => e.id === created.id) ? fetched : [...fetched.filter((e) => e.id !== created.id), created],
-          );
-        });
-      })
-      .catch((error) => {
-        if (!aliveRef.current) return;
-        experimental_showErrorToast({ error, fallbackMessage: T.createFail[lang] });
-      })
+      .then(
+        (env) => {
+          if (!aliveRef.current) return;
+          const created = env as EnvironmentRow;
+          pickColor(created.id, colorMapRef.current);
+          setColorTick((v) => v + 1);
+          setCreatedIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
+          void rpc.call("addCreated", { envId: created.id }).then((res) => {
+            if (aliveRef.current && Array.isArray(res?.createdIds)) setCreatedIds(res.createdIds);
+          }).catch(() => undefined);
+          setEnvironments((prev) => [...(prev ?? []).filter((e) => e.id !== created.id), created]);
+          setActiveEnv(created.id);
+          navigate.toCompose({ environmentId: created.id, projectId: pid });
+          // authoritative refetch (seq-guarded) — merges the created env back
+          // if the fetch raced past it. Refetch failures must not be shown as
+          // "failed to create workspace" (the env already exists).
+          const seq = ++reqSeqRef.current;
+          void sdk.environments
+            .list({ limit: MAX_ENVS })
+            .then((rows) => {
+              if (!aliveRef.current || seq !== reqSeqRef.current) return;
+              const fetched = rows as EnvironmentRow[];
+              setEnvironments((prev) =>
+                fetched.some((e) => e.id === created.id) ? fetched : [...fetched.filter((e) => e.id !== created.id), created],
+              );
+            })
+            .catch(() => undefined);
+        },
+        (error) => {
+          if (!aliveRef.current) return;
+          experimental_showErrorToast({ error, fallbackMessage: T.createFail[lang] });
+        },
+      )
       .finally(() => {
         creatingRef.current = false;
       });
@@ -664,6 +708,12 @@ function WorkspaceTabs() {
     }
   }, [list, rpc, stateLoaded]);
 
+  // Hide/show a host element without losing its own inline display value.
+  const setHiddenDisplay = (el: HTMLElement, hide: boolean) => {
+    if (el.dataset.tabsTopOrigDisplay === undefined) el.dataset.tabsTopOrigDisplay = el.style.display;
+    el.style.display = hide ? "none" : el.dataset.tabsTopOrigDisplay ?? "";
+  };
+
   const applyFilter = () => {
     const { activeEnv, envOfThread, envLabels } = filterDeps.current;
     const root = sidebarRootRef.current || document;
@@ -682,7 +732,7 @@ function WorkspaceTabs() {
         if (li.dataset.tabsTopFiltered !== "1" || li.dataset.tabsTopHidden !== (hide ? "1" : "0")) {
           li.dataset.tabsTopFiltered = "1";
           li.dataset.tabsTopHidden = hide ? "1" : "0";
-          li.style.display = hide ? "none" : "";
+          setHiddenDisplay(li, hide);
         }
         // On the "All" tab every session row gets a mini workspace pill in
         // the workspace's own color so mixed lists stay readable.
@@ -716,10 +766,14 @@ function WorkspaceTabs() {
         continue;
       }
       const text = (li.textContent ?? "").trim();
-      if (activeEnv !== "" && text.length > 0 && text.length <= 40) {
+      if (activeEnv !== "" && text.length > 0) {
+        const activeLabel = envLabels.get(activeEnv);
         let headerHide = false;
         for (const [envId, label] of envLabels) {
-          if (envId !== activeEnv && label === text) {
+          // Never hide a header whose name belongs to the active workspace
+          // (two workspaces may share a label); allow trailing counters.
+          if (!label || envId === activeEnv || label === activeLabel) continue;
+          if (text === label || text.startsWith(label + " ")) {
             headerHide = true;
             break;
           }
@@ -728,11 +782,11 @@ function WorkspaceTabs() {
           if (li.dataset.tabsTopFiltered === "1" && li.dataset.tabsTopHidden === "1") continue;
           li.dataset.tabsTopFiltered = "1";
           li.dataset.tabsTopHidden = "1";
-          li.style.display = "none";
+          setHiddenDisplay(li, true);
         } else if (li.dataset.tabsTopFiltered === "1" && li.dataset.tabsTopHidden === "0") {
           li.dataset.tabsTopFiltered = "1";
           li.dataset.tabsTopHidden = "0";
-          li.style.display = "";
+          setHiddenDisplay(li, false);
         }
       }
     }
@@ -741,8 +795,11 @@ function WorkspaceTabs() {
   const applySections = () => {
     const { activeEnv } = filterDeps.current;
     for (const section of (sidebarRootRef.current || document).querySelectorAll<HTMLElement>("section")) {
-      const label = section.querySelector("button")?.textContent ?? "";
-      if (!/^(active|inactive|актив)/i.test(label.trim())) continue;
+      const label =
+        Array.from(section.querySelectorAll("button"))
+          .map((b) => (b.textContent ?? "").trim())
+          .find((t) => /^(active|inactive|актив|неактив)/i.test(t)) ?? "";
+      if (!label) continue;
       let visible = 1;
       if (activeEnv !== "") {
         visible = 0;
@@ -754,7 +811,7 @@ function WorkspaceTabs() {
         }
         // a section with a "new thread" action is never fully empty
         for (const btn of section.querySelectorAll<HTMLButtonElement>("button")) {
-          if (/new (thread|chat)|новый (тред|диалог)/i.test(btn.textContent ?? "")) visible++;
+          if (/new (thread|chat)|новый (тред|чат|диалог)/i.test(btn.textContent ?? "")) visible++;
         }
         // The sidebar virtualizes long shelves: rows that are not mounted yet
         // must never make us hide a section (that would hide new sessions).
@@ -768,7 +825,7 @@ function WorkspaceTabs() {
       if (section.dataset.tabsTopFiltered !== "1" || section.dataset.tabsTopHidden !== (hide ? "1" : "0")) {
         section.dataset.tabsTopFiltered = "1";
         section.dataset.tabsTopHidden = hide ? "1" : "0";
-        section.style.display = hide ? "none" : "";
+        setHiddenDisplay(section, hide);
       }
     }
   };
@@ -792,9 +849,14 @@ function WorkspaceTabs() {
     return () => document.removeEventListener("click", handler, true);
   }, []);
 
+  // Keep fixed popups inside the viewport vertically.
+  const clampPopupY = (y: number) => Math.max(ds.sizes.edgeMargin, Math.min(y, window.innerHeight - ds.popup.verticalReserve));
+
   const sidebarObserverRef = useRef<MutationObserver | null>(null);
   const sidebarRootRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
+    // Do not filter before the shared state (hidden tabs) is known.
+    if (!stateLoaded) return;
     let raf = 0;
     let scrollBox: HTMLElement | null = null;
     const run = () => {
@@ -835,13 +897,14 @@ function WorkspaceTabs() {
       observer.disconnect();
       if (raf) cancelAnimationFrame(raf);
       for (const el of (rootEl as HTMLElement).querySelectorAll<HTMLElement>('[data-tabs-top-filtered="1"]')) {
-        el.style.display = "";
+        el.style.display = el.dataset.tabsTopOrigDisplay ?? "";
         delete el.dataset.tabsTopFiltered;
         delete el.dataset.tabsTopHidden;
+        delete el.dataset.tabsTopOrigDisplay;
       }
       for (const b of (rootEl as HTMLElement).querySelectorAll<HTMLElement>("[data-tabs-top-badge]")) b.remove();
     };
-  }, [activeEnv, envOfThread, envLabels, currentThreadId, colorTick]);
+  }, [activeEnv, envOfThread, envLabels, currentThreadId, colorTick, stateLoaded]);
 
   // Close popups on outside click / Escape / scroll of the tab scroller.
   useEffect(() => {
@@ -867,14 +930,15 @@ function WorkspaceTabs() {
     }, 0);
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", close);
-    scrollerRef.current?.addEventListener("scroll", onScroll, { passive: true });
+    // capture catches scrolling of any ancestor (window, sidebar, tab strip)
+    window.addEventListener("scroll", onScroll, true);
     return () => {
       clearTimeout(attachTimer);
       document.removeEventListener("click", onClick);
       document.removeEventListener("pointerdown", onClick, true);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", close);
-      scrollerRef.current?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll, true);
     };
   }, [menu, burger, threadMenu, renaming]);
 
@@ -908,7 +972,7 @@ function WorkspaceTabs() {
         onMouseEnter={(e) => interactions.pillEnter(e, opts.active)}
         onMouseLeave={interactions.pillLeave}
       >
-        {opts.status && <StatusDot state={opts.status} size={ds.sizes.statusDotSize} />}
+        {opts.status && <StatusDot state={opts.status} size={ds.sizes.statusDotSize} onDark={opts.active} />}
         <span style={style.pillLabel}>{opts.label}</span>
         {opts.pinned && (
           <span title={tr(lang, "pin")} style={style.pinWrap}>
@@ -932,7 +996,7 @@ function WorkspaceTabs() {
               e.stopPropagation();
               const r = e.currentTarget.getBoundingClientRect();
               const x = Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.menu));
-              setMenu({ envId: opts.key, x, y: r.bottom + ds.popup.gap });
+              setMenu({ envId: opts.key, x, y: clampPopupY(r.bottom + ds.popup.gap) });
             }}
             title={tr(lang, "dotsTitle")}
             style={style.pillDots}
@@ -995,7 +1059,7 @@ function WorkspaceTabs() {
                     onClick={(e) => {
                       e.stopPropagation();
                       const r = e.currentTarget.getBoundingClientRect();
-                      setThreadMenu({ envId: env.id, x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.thread)), y: r.bottom + ds.popup.gap });
+                      setThreadMenu({ envId: env.id, x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.thread)), y: clampPopupY(r.bottom + ds.popup.gap) });
                     }}
                     style={style.chevronButton}
                   >
@@ -1029,7 +1093,7 @@ function WorkspaceTabs() {
             }
             const ids = (cut.length > 0 ? cut : all).sort((a, b) => a.left - b.left).map((c) => c.id);
             const strip = (sc.parentElement as HTMLElement).getBoundingClientRect();
-            setBurger({ x: Math.max(ds.sizes.edgeMargin, strip.right - ds.popup.clampWidths.burger), y: strip.bottom + ds.popup.gap, ids });
+            setBurger({ x: Math.max(ds.sizes.edgeMargin, strip.right - ds.popup.clampWidths.burger), y: clampPopupY(strip.bottom + ds.popup.gap), ids });
           }}
           title={tr(lang, "burgerTitle")}
           style={style.iconButton}

@@ -108,6 +108,7 @@ export const ds = {
     errorGlow: "rgba(248,113,113,0.9)",
     threadDotActive: "#fb923c",
     threadDotIdle: "#4b5563",
+    idleDotOnDark: "#71717a",
     transparent: "transparent",
   },
   shadows: {
@@ -135,6 +136,7 @@ export const ds = {
     maxHeightBurger: "70vh",
     maxHeightThread: "60vh",
     gap: 6,
+    verticalReserve: 240,
     clampWidths: { menu: 210, thread: 260, rename: 220, burger: 200 },
   },
   pill: {
@@ -212,6 +214,19 @@ export const style = {
     padding: "2px 8px",
     fontSize: ds.typography.sizes.status,
     color: ds.colors.dangerTextSoft,
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.menu,
+  } as CSSProperties,
+
+  retryButton: {
+    border: `1px solid ${ds.colors.dangerBorder}`,
+    background: ds.colors.transparent,
+    color: ds.colors.dangerTextSoft,
+    borderRadius: ds.radii.sm,
+    fontSize: ds.typography.sizes.restore,
+    padding: "1px 6px",
+    cursor: "pointer",
   } as CSSProperties,
 
   bar: {
@@ -468,7 +483,7 @@ export const statusDotBase = (size: number): CSSProperties => ({
   display: "inline-block",
 });
 
-export const statusDotInner = (state: "idle" | "working" | "error", size: number): CSSProperties | null => {
+export const statusDotInner = (state: "idle" | "working" | "error", size: number, onDark = false): CSSProperties | null => {
   const inner = size * (2 / 3);
   const common: CSSProperties = {
     position: "absolute",
@@ -479,6 +494,8 @@ export const statusDotInner = (state: "idle" | "working" | "error", size: number
   };
   if (state === "working") return { ...common, background: ds.colors.workingDot, boxShadow: `0 0 6px ${ds.colors.workingGlow}`, animation: ds.animations.pulse };
   if (state === "error") return { ...common, background: ds.colors.dangerText, boxShadow: `0 0 6px ${ds.colors.errorGlow}` };
+  // Black idle dot vanishes on the black active tab — show a grey core there.
+  if (onDark) return { ...common, background: ds.colors.idleDotOnDark };
   return null;
 };
 
