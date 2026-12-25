@@ -12,6 +12,7 @@ export const rpcContract = defineRpcContract({
       colors: z.record(z.string(), z.string()),
       createdIds: z.array(z.string()),
       pinned: z.array(z.string()),
+      order: z.array(z.string()),
       lang: z.enum(["en", "ru"]),
     }),
   },
@@ -35,6 +36,10 @@ export const rpcContract = defineRpcContract({
     input: z.object({ ids: z.array(z.string()).max(500) }),
     output: z.object({ pinned: z.array(z.string()) }),
   },
+  setOrder: {
+    input: z.object({ ids: z.array(z.string()).max(500) }),
+    output: z.object({ order: z.array(z.string()) }),
+  },
   setLang: {
     input: z.object({ lang: z.enum(["en", "ru"]) }),
     output: z.object({ lang: z.enum(["en", "ru"]) }),
@@ -46,6 +51,7 @@ type TabState = {
   colors: Record<string, string>;
   createdIds: string[];
   pinned: string[];
+  order: string[];
   lang: "en" | "ru";
 };
 
@@ -59,7 +65,7 @@ export default function createPlugin(bb: BbPluginApi) {
     // let read errors propagate: overwriting a good state with a default on a
     // transient kv failure would lose all hidden/colors
     const raw = await bb.storage.kv.get<string>(KEY);
-    if (!raw) return { hidden: [], colors: {}, createdIds: [], pinned: [], lang: "en" };
+    if (!raw) return { hidden: [], colors: {}, createdIds: [], pinned: [], order: [], lang: "en" };
     const parsed = JSON.parse(raw) as Partial<TabState>;
     const colors: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed.colors ?? {})) {
@@ -70,6 +76,7 @@ export default function createPlugin(bb: BbPluginApi) {
       colors,
       createdIds: [...new Set((parsed.createdIds ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
       pinned: [...new Set((parsed.pinned ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
+      order: [...new Set((parsed.order ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
       lang: parsed.lang === "ru" ? "ru" : "en",
     };
   };
@@ -130,6 +137,12 @@ export default function createPlugin(bb: BbPluginApi) {
       return mutate((state) => {
         state.pinned = [...new Set(ids)].slice(0, 500);
         return { pinned: state.pinned };
+      });
+    },
+    async setOrder({ ids }) {
+      return mutate((state) => {
+        state.order = [...new Set(ids)].slice(0, 500);
+        return { order: state.order };
       });
     },
   });

@@ -10,12 +10,13 @@ Duet-style workspace tabs pinned to the top of the BB window: one colored pill p
 - **Chevron menu** (active tab) — the workspace's threads, including subagents nested under their parent session, with live search by title or id.
 - **Color palette** — pick any of the 18 palette colors (or a random one) from the tab menu.
 - **Tab menu** (⋯) — color palette, rename (inline input), pin/unpin, new workspace, new thread, close workspace.
-- **Pinned tabs** — pinned tabs come first; state is shared across windows via the plugin server kv.
+- **Pinned tabs & drag reorder** — pinned tabs come first; drag tabs to reorder them (pinned and unpinned groups separately). Order, pins and state are shared across windows via the plugin server kv.
+- **Mouse actions** — right-click a tab opens its menu, middle-click closes the workspace (restorable with ⟳).
 - **Burger** (≡) — tabs that do not fit the bar, plus the UI language switch (English / Русский).
 - **⊕ New workspace** — creates a new `SPACE N` workspace in the personal project and activates it.
 - **⟳ Restore closed** — brings back hidden workspaces.
 - **All view badges** — with the All tab selected, every session row in the sidebar gets a mini workspace pill in the workspace's own color.
-- **Keyboard shortcuts** — `Alt+1…9` switches to the N-th workspace tab, `Alt+0` selects All.
+- **Keyboard shortcuts** — `Alt+1…9` switches to the N-th workspace tab, `Alt+0` selects All, `Alt+←/→` cycles through tabs.
 - **New thread in the active workspace** — the sidebar "New dialog" button and empty-workspace navigation pin the composer to the active workspace (`projectId` + `environmentId`).
 - **Subagents and shelves** — child threads follow their root ancestor's workspace; the collapsed `Active (N)` sidebar shelf auto-expands when the active workspace has sessions.
 - Works on desktop, web and Android APK (`safe-area-inset-top` respected).

@@ -9,7 +9,7 @@
 // UI language: English default, Russian switchable (burger menu).
 import { definePluginApp, experimental_showErrorToast, experimental_useSidebarThreads, useBbNavigate, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ds, globalCss, interactions, menuItemStyle, palette, pillStyle, statusDotBase, statusDotInner, style, swatchStyle, threadDotColor } from "./design";
 
@@ -233,6 +233,7 @@ function WorkspaceTabs() {
   const [hiddenEnvs, setHiddenEnvs] = useState<string[]>([]);
   const [createdIds, setCreatedIds] = useState<string[]>([]);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  const [orderIds, setOrderIds] = useState<string[]>([]);
   const hiddenDirtyRef = useRef(false);
   const colorMapRef = useRef<ColorMap>({});
   const [colorTick, setColorTick] = useState(0);
@@ -279,6 +280,7 @@ function WorkspaceTabs() {
   const [renaming, setRenaming] = useState<{ envId: string; value: string; x: number; y: number } | null>(null);
   const [paletteFor, setPaletteFor] = useState<{ envId: string; x: number; y: number } | null>(null);
   const [threadQuery, setThreadQuery] = useState("");
+  const [dragEnv, setDragEnv] = useState<string | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const creatingRef = useRef(false);
   const reqSeqRef = useRef(0);
@@ -305,6 +307,7 @@ function WorkspaceTabs() {
         setHiddenEnvs(state.hidden);
         setCreatedIds(state.createdIds);
         setPinnedIds(Array.isArray(state.pinned) ? state.pinned : []);
+        setOrderIds(Array.isArray(state.order) ? state.order : []);
         // Replace local colors with the authoritative server map and drop any
         // random picks made before the state arrived (they must not be saved
         // over server colors).
@@ -372,15 +375,21 @@ function WorkspaceTabs() {
     const rows = (environments ?? []).filter(
       (env) => !(hiddenEnvs ?? []).includes(env.id) && (threadEnvIds.has(env.id) || (createdIds ?? []).includes(env.id)),
     );
-    // Pinned tabs come first (in the order they were pinned); sorting is
-    // stable, so the rest keep the server order.
+    // Pinned tabs come first (in the order they were pinned); unpinned tabs
+    // follow the server-stored manual order (dragged by the user), and the
+    // rest keep the server order.
     const pinIdx = new Map(pinnedIds.map((id, i) => [id, i]));
+    const ordIdx = new Map(orderIds.map((id, i) => [id, i]));
     return rows.sort((a, b) => {
       const pa = pinIdx.get(a.id) ?? Infinity;
       const pb = pinIdx.get(b.id) ?? Infinity;
-      return pa === pb ? 0 : pa - pb;
+      if (pa !== pb) return pa - pb;
+      if (pa !== Infinity) return 0;
+      const oa = ordIdx.get(a.id) ?? Infinity;
+      const ob = ordIdx.get(b.id) ?? Infinity;
+      return oa === ob ? 0 : oa - ob;
     });
-  }, [environments, hiddenEnvs, threadEnvIds, createdIds, pinnedIds, stateLoaded]);
+  }, [environments, hiddenEnvs, threadEnvIds, createdIds, pinnedIds, orderIds, stateLoaded]);
 
   // Drop hidden ids of workspaces that no longer exist so the restore counter
   // does not grow with ghosts.
@@ -515,7 +524,8 @@ function WorkspaceTabs() {
   }, [activeEnv, threadsByEnv]);
 
   // Keyboard shortcuts: Alt+1..9 switches to the N-th workspace tab, Alt+0
-  // selects \"All\" (no filter). Ignored while typing in inputs.
+  // selects \"All\" (no filter), Alt+←/→ cycles through workspace tabs.
+  // Ignored while typing in inputs.
   const listRef = useRef(list);
   listRef.current = list;
   const actionsRef = useRef({ setActiveEnv, openWorkspace });
@@ -523,12 +533,24 @@ function WorkspaceTabs() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (!/^[0-9]$/.test(e.key)) return;
+      const isArrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
+      if (!/^[0-9]$/.test(e.key) && !isArrow) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       e.preventDefault();
       if (e.key === "0") {
         actionsRef.current.setActiveEnv("");
+        return;
+      }
+      if (isArrow) {
+        const arr = listRef.current;
+        if (arr.length === 0) return;
+        const idx = arr.findIndex((x) => x.id === activeEnvRef.current);
+        const step = e.key === "ArrowRight" ? 1 : -1;
+        const nextIdx = idx < 0 ? (step > 0 ? 0 : arr.length - 1) : (idx + step + arr.length) % arr.length;
+        const env = arr[nextIdx];
+        actionsRef.current.setActiveEnv(env.id);
+        actionsRef.current.openWorkspace(env.id);
         return;
       }
       const env = listRef.current[Number(e.key) - 1];
@@ -573,6 +595,44 @@ function WorkspaceTabs() {
     void rpc.call("setPinned", { ids: next }).catch((error) => {
       if (!aliveRef.current) return;
       setPinnedIds(prev);
+      experimental_showErrorToast({ error, fallbackMessage: T.saveFail[lang] });
+    });
+  };
+
+  // Drag-and-drop reorder: pinned tabs reorder inside the pinned group
+  // (setPinned), unpinned inside the manual order (setOrder). Crossing the
+  // pin boundary is ignored.
+  const reorderTabs = (draggedId: string, targetId: string, after: boolean) => {
+    if (draggedId === targetId) return;
+    const draggedPinned = pinnedIds.includes(draggedId);
+    if (draggedPinned !== pinnedIds.includes(targetId)) return;
+    if (draggedPinned) {
+      const arr = pinnedIds.filter((id) => id !== draggedId);
+      let idx = arr.indexOf(targetId);
+      if (idx < 0) return;
+      if (after) idx++;
+      arr.splice(idx, 0, draggedId);
+      const prev = pinnedIds;
+      setPinnedIds(arr);
+      void rpc.call("setPinned", { ids: arr }).catch((error) => {
+        if (!aliveRef.current) return;
+        setPinnedIds(prev);
+        experimental_showErrorToast({ error, fallbackMessage: T.saveFail[lang] });
+      });
+      return;
+    }
+    const base = list.filter((e) => !pinnedIds.includes(e.id)).map((e) => e.id);
+    const arr = base.filter((id) => id !== draggedId);
+    let idx = arr.indexOf(targetId);
+    if (idx < 0) return;
+    if (after) idx++;
+    arr.splice(idx, 0, draggedId);
+    const next = [...arr, ...orderIds.filter((id) => !arr.includes(id) && !pinnedIds.includes(id))];
+    const prev = orderIds;
+    setOrderIds(next);
+    void rpc.call("setOrder", { ids: next }).catch((error) => {
+      if (!aliveRef.current) return;
+      setOrderIds(prev);
       experimental_showErrorToast({ error, fallbackMessage: T.saveFail[lang] });
     });
   };
@@ -972,6 +1032,14 @@ function WorkspaceTabs() {
     dots?: boolean;
     pinned?: boolean;
     maxWidth?: number;
+    draggable?: boolean;
+    dragging?: boolean;
+    onDragStart?: (e: DragEvent<HTMLDivElement>) => void;
+    onDragOver?: (e: DragEvent<HTMLDivElement>) => void;
+    onDrop?: (e: DragEvent<HTMLDivElement>) => void;
+    onDragEnd?: () => void;
+    onContextMenu?: (e: ReactMouseEvent<HTMLDivElement>) => void;
+    onAuxClick?: (e: ReactMouseEvent<HTMLDivElement>) => void;
   }) => {
     // Width follows the label, capped; the color is stable per workspace
     // (random from the standard web palette, persisted on the server).
@@ -983,7 +1051,17 @@ function WorkspaceTabs() {
         className={opts.active ? "tabs-top-active-tab" : undefined}
         onClick={opts.onClick}
         title={opts.title}
-        style={pillStyle({ active: opts.active, dots: opts.dots, color: hex, maxWidth: opts.maxWidth })}
+        draggable={opts.draggable || undefined}
+        onDragStart={opts.onDragStart}
+        onDragOver={opts.onDragOver}
+        onDrop={opts.onDrop}
+        onDragEnd={opts.onDragEnd}
+        onContextMenu={opts.onContextMenu}
+        onAuxClick={opts.onAuxClick}
+        style={{
+          ...pillStyle({ active: opts.active, dots: opts.dots, color: hex, maxWidth: opts.maxWidth }),
+          ...(opts.dragging ? { opacity: ds.opacity.dragging } : null),
+        }}
         onMouseEnter={(e) => interactions.pillEnter(e, opts.active)}
         onMouseLeave={interactions.pillLeave}
       >
@@ -1065,6 +1143,43 @@ function WorkspaceTabs() {
               maxWidth: 190,
               dots: true,
               pinned: pinnedIds.includes(env.id),
+              draggable: true,
+              dragging: dragEnv === env.id,
+              onDragStart: (e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", env.id);
+                setDragEnv(env.id);
+              },
+              onDragOver: (e) => {
+                if (dragEnv && dragEnv !== env.id && pinnedIds.includes(dragEnv) === pinnedIds.includes(env.id)) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                }
+              },
+              onDrop: (e) => {
+                e.preventDefault();
+                const dragged = dragEnv ?? e.dataTransfer.getData("text/plain");
+                if (dragged && dragged !== env.id) {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  reorderTabs(dragged, env.id, e.clientX > r.left + r.width / 2);
+                }
+                setDragEnv(null);
+              },
+              onDragEnd: () => setDragEnv(null),
+              onContextMenu: (e) => {
+                e.preventDefault();
+                setMenu({
+                  envId: env.id,
+                  x: Math.max(ds.sizes.edgeMargin, Math.min(e.clientX, window.innerWidth - ds.popup.clampWidths.menu)),
+                  y: clampPopupY(e.clientY),
+                });
+              },
+              onAuxClick: (e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  closeWorkspace(env.id);
+                }
+              },
               status: state,
               badge:
                 isActive && envThreads.length > 0 ? (

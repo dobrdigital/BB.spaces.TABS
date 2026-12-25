@@ -131,6 +131,7 @@ export const ds = {
     dots: 0.55,
     dotsHover: 1,
     pin: 0.75,
+    dragging: 0.45,
   },
   animations: {
     pulse: "tabsPulse 1.1s ease-in-out infinite",
