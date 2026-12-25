@@ -38,6 +38,8 @@ export const ds = {
     swatchSize: 18,
     paletteColumns: 6,
     palettePopupWidth: 162,
+    badgeHeight: 13,
+    badgeMaxWidth: 78,
     edgeMargin: 8,
   },
   gaps: {
@@ -189,16 +191,17 @@ export const globalCss = `
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  height: ${ds.sizes.pillHeight}px;
-  max-width: 110px;
+  height: ${ds.sizes.badgeHeight}px;
+  max-width: ${ds.sizes.badgeMaxWidth}px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 10px;
+  padding: 1px 6px;
+  box-sizing: border-box;
   border-radius: ${ds.radii.pill}px;
-  font-size: ${ds.typography.sizes.pill}px;
-  line-height: ${ds.typography.lineHeights.pill};
-  font-weight: ${ds.typography.weights.semibold};
+  font-size: ${ds.typography.sizes.badge}px;
+  line-height: ${ds.typography.lineHeights.badge};
+  font-weight: ${ds.typography.weights.bold};
   pointer-events: none;
   color: ${ds.colors.pillText};
 }
