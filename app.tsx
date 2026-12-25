@@ -52,6 +52,16 @@ const tr = (lang: Lang, key: keyof typeof T, n?: number): string => {
 
 
 
+// "openrouter/anthropic/claude-haiku-latest" -> "claude-haiku",
+// "ollama/qwen2.5:0.5b" -> "qwen2.5:0.5b" — a short model label for a row.
+function shortModel(raw?: string | null): string {
+  if (!raw) return "";
+  const parts = raw.split("/").filter(Boolean);
+  let s = parts.length > 0 ? parts[parts.length - 1] : raw;
+  s = s.replace(/-latest$/i, "").replace(/:(free|beta)$/i, "");
+  return s;
+}
+
 type ColorMap = Record<string, string>;
 
 // Colors assigned locally but not yet persisted to the server kv.
@@ -78,6 +88,7 @@ function nextSpaceName(existing: EnvironmentRow[]): string {
 type SidebarThread = {
   id: string;
   projectId: string;
+  providerId?: string | null;
   title: string | null;
   titleFallback?: string | null;
   parentThreadId?: string | null;
@@ -234,6 +245,9 @@ function WorkspaceTabs() {
   const [createdIds, setCreatedIds] = useState<string[]>([]);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [orderIds, setOrderIds] = useState<string[]>([]);
+  const [modelTick, setModelTick] = useState(0);
+  const modelCacheRef = useRef<Map<string, string>>(new Map());
+  const modelsAskedRef = useRef<Map<string, number>>(new Map());
   const hiddenDirtyRef = useRef(false);
   const colorMapRef = useRef<ColorMap>({});
   const [colorTick, setColorTick] = useState(0);
@@ -421,6 +435,41 @@ function WorkspaceTabs() {
     }
     return cur.environment?.id ?? t.environment?.id ?? null;
   };
+
+  const threadById = useMemo(() => new Map(visibleThreads.map((t) => [t.id, t])), [visibleThreads]);
+
+  // Fetch each session's model from its latest turn request event and cache
+  // it for the sidebar row labels. A thread is re-queried after it changes
+  // (updatedAt), so new turns with another model update the label.
+  useEffect(() => {
+    const missing = visibleThreads.filter((t) => modelsAskedRef.current.get(t.id) !== t.updatedAt);
+    if (missing.length === 0) return;
+    if (typeof sdk.threads?.events?.list !== "function") return;
+    let dirty = false;
+    for (const t of missing) modelsAskedRef.current.set(t.id, t.updatedAt);
+    void Promise.all(
+      missing.map(async (t) => {
+        try {
+          const rows = await sdk.threads.events.list({
+            threadId: t.id,
+            types: ["client/turn/requested"],
+            order: "desc",
+            limit: 1,
+          });
+          const row = rows[0] as { data?: { execution?: { model?: string }; request?: { model?: string } } } | undefined;
+          const model = row?.data?.execution?.model ?? row?.data?.request?.model;
+          if (typeof model === "string" && model) {
+            modelCacheRef.current.set(t.id, model);
+            dirty = true;
+          }
+        } catch {
+          // no model info for this thread (yet)
+        }
+      }),
+    ).then(() => {
+      if (dirty && aliveRef.current) setModelTick((v) => v + 1);
+    });
+  }, [visibleThreads, sdk]);
 
   const threadsByEnv = useMemo(() => {
     const map = new Map<string, SidebarThread[]>();
@@ -748,8 +797,8 @@ function WorkspaceTabs() {
 
   // Snapshot for the observer callbacks (they read the freshest values
   // without re-subscribing on every render).
-  const filterDeps = useRef({ activeEnv, envOfThread, envLabels });
-  filterDeps.current = { activeEnv, envOfThread, envLabels };
+  const filterDeps = useRef({ activeEnv, envOfThread, envLabels, threadById });
+  filterDeps.current = { activeEnv, envOfThread, envLabels, threadById };
 
   // Sidebar filter: hide rows of other workspaces + their group headers +
   // empty sections. Guarded writes prevent observer feedback loops.
@@ -782,8 +831,63 @@ function WorkspaceTabs() {
     el.style.display = hide ? "none" : el.dataset.tabsTopOrigDisplay ?? "";
   };
 
+  // Replace the project monogram with the session's agent/provider icon and
+  // add its short model name as tiny text next to the project name.
+  const applyRowMeta = (li: HTMLElement, thread: SidebarThread) => {
+    const card = li.querySelector<HTMLElement>(":scope > [data-drag-visual] > [data-parent-card]");
+    if (!card) return;
+    const nameEl = card.querySelector<HTMLElement>(".bb-sidebar-project-name");
+    const projectLine = nameEl?.parentElement;
+    if (!nameEl || !projectLine) return;
+    const provider = thread.providerId ?? "";
+    let icon = projectLine.querySelector<HTMLElement>(":scope > [data-tabs-top-agent]");
+    if (!icon || icon.dataset.provider !== provider) {
+      if (icon) icon.remove();
+      const logoInner = card.querySelector<HTMLElement>("[data-provider-logo]");
+      const srcIcon = logoInner?.closest<HTMLElement>('[role="img"]') ?? null;
+      if (srcIcon) {
+        const clone = srcIcon.cloneNode(true) as HTMLElement;
+        clone.dataset.tabsTopAgent = "1";
+        clone.dataset.provider = provider;
+        clone.classList.add("tabs-top-agent-icon");
+        clone.title = srcIcon.getAttribute("aria-label") ?? provider;
+        projectLine.insertBefore(clone, nameEl);
+        icon = clone;
+      }
+    }
+    // Hide the project icon (monogram letter or custom project image — both
+    // sit right before the project name) only while an agent icon is shown.
+    let projectIcon: HTMLElement | null = null;
+    let prev = nameEl.previousElementSibling as HTMLElement | null;
+    while (prev) {
+      if (prev.dataset.tabsTopAgent === undefined && prev.dataset.tabsTopModel === undefined) {
+        projectIcon = prev;
+        break;
+      }
+      prev = prev.previousElementSibling as HTMLElement | null;
+    }
+    if (icon && projectIcon) {
+      if (projectIcon.dataset.tabsTopProjectHidden !== "1") projectIcon.dataset.tabsTopProjectHidden = "1";
+    } else if (projectIcon && projectIcon.dataset.tabsTopProjectHidden !== undefined) {
+      delete projectIcon.dataset.tabsTopProjectHidden;
+    }
+    const short = shortModel(modelCacheRef.current.get(thread.id));
+    let modelEl = projectLine.querySelector<HTMLElement>(":scope > [data-tabs-top-model]");
+    if (!short) {
+      if (modelEl) modelEl.remove();
+    } else {
+      if (!modelEl) {
+        modelEl = document.createElement("span");
+        modelEl.dataset.tabsTopModel = "1";
+        modelEl.className = "tabs-top-model";
+        nameEl.insertAdjacentElement("afterend", modelEl);
+      }
+      if (modelEl.textContent !== short) modelEl.textContent = short;
+    }
+  };
+
   const applyFilter = () => {
-    const { activeEnv, envOfThread, envLabels } = filterDeps.current;
+    const { activeEnv, envOfThread, envLabels, threadById } = filterDeps.current;
     const root = sidebarRootRef.current || document;
     if (activeEnv !== "") {
       for (const b of root.querySelectorAll<HTMLElement>("[data-tabs-top-badge]")) b.remove();
@@ -797,6 +901,8 @@ function WorkspaceTabs() {
         const threadId = m ? m[1] : null;
         const env = threadId ? envOfThread.get(threadId) ?? null : null;
         const hide = activeEnv !== "" && env !== null && env !== activeEnv;
+        const thread = threadId ? threadById.get(threadId) : undefined;
+        if (thread && !hide) applyRowMeta(li, thread);
         if (li.dataset.tabsTopFiltered !== "1" || li.dataset.tabsTopHidden !== (hide ? "1" : "0")) {
           li.dataset.tabsTopFiltered = "1";
           li.dataset.tabsTopHidden = hide ? "1" : "0";
@@ -971,8 +1077,12 @@ function WorkspaceTabs() {
         delete el.dataset.tabsTopOrigDisplay;
       }
       for (const b of (rootEl as HTMLElement).querySelectorAll<HTMLElement>("[data-tabs-top-badge]")) b.remove();
+      for (const b of (rootEl as HTMLElement).querySelectorAll<HTMLElement>("[data-tabs-top-agent], [data-tabs-top-model]")) b.remove();
+      for (const m of (rootEl as HTMLElement).querySelectorAll<HTMLElement>("[data-tabs-top-project-hidden]")) {
+        delete m.dataset.tabsTopProjectHidden;
+      }
     };
-  }, [activeEnv, envOfThread, envLabels, currentThreadId, colorTick, stateLoaded]);
+  }, [activeEnv, envOfThread, envLabels, currentThreadId, colorTick, stateLoaded, modelTick]);
 
   // Close popups on outside click / Escape / scroll of the tab scroller.
   useEffect(() => {

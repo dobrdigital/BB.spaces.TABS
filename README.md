@@ -16,6 +16,7 @@ Duet-style workspace tabs pinned to the top of the BB window: one colored pill p
 - **⊕ New workspace** — creates a new `SPACE N` workspace in the personal project and activates it.
 - **⟳ Restore closed** — brings back hidden workspaces.
 - **All view badges** — with the All tab selected, every session row in the sidebar gets a mini workspace pill in the workspace's own color.
+- **Agent icon + model label** — sidebar session rows show the agent/provider icon instead of the project icon, plus the session's short model name in tiny text next to the project name.
 - **Keyboard shortcuts** — `Alt+1…9` switches to the N-th workspace tab, `Alt+0` selects All, `Alt+←/→` cycles through tabs.
 - **New thread in the active workspace** — the sidebar "New dialog" button and empty-workspace navigation pin the composer to the active workspace (`projectId` + `environmentId`).
 - **Subagents and shelves** — child threads follow their root ancestor's workspace; the collapsed `Active (N)` sidebar shelf auto-expands when the active workspace has sessions.

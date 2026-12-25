@@ -186,6 +186,30 @@ export const globalCss = `
   right: -${ds.sizes.tabFlare}px;
   background: radial-gradient(circle at 100% 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
 }
+/* Sidebar row meta: project monogram hidden, agent icon + short model text. */
+[data-tabs-top-project-hidden="1"] { display: none !important; }
+.tabs-top-agent-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.tabs-top-model {
+  font-size: ${ds.typography.sizes.badge}px;
+  line-height: ${ds.typography.lineHeights.badge};
+  color: ${ds.colors.textMuted};
+  opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 86px;
+  flex-shrink: 0;
+  margin-left: 2px;
+  pointer-events: none;
+}
 .tabs-top-sidebar-badge {
   display: inline-flex;
   align-items: center;
