@@ -19,7 +19,6 @@ export const ds = {
     pillHeight: 26,
     pillActiveHeight: 32,
     tabRadius: 13,
-    tabFlare: 8,
     pillMaxWidth: 190,
     pillAllMaxWidth: 84,
     badgeSlotWidth: 18,
@@ -168,31 +167,12 @@ export const globalCss = `
 [data-tabs-scroller] { scrollbar-width: none; -ms-overflow-style: none; }
 [data-tabs-scroller]::-webkit-scrollbar { display: none; }
 @keyframes tabsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
-/* Active tab: a browser-style tab anchored to the bar bottom — rounded top,
-   flat bottom and concave flares blending into the bar line. */
 .tabs-top-tab:focus-visible {
   outline: 2px solid ${ds.colors.focusRing};
   outline-offset: -2px;
 }
+/* Active tab: rounded top, flat bottom flush with the bar line. */
 .tabs-top-active-tab { border-radius: ${ds.sizes.tabRadius}px ${ds.sizes.tabRadius}px 0 0 !important; }
-.tabs-top-active-tab::before, .tabs-top-active-tab::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  width: ${ds.sizes.tabFlare}px;
-  height: ${ds.sizes.tabFlare}px;
-  pointer-events: none;
-}
-/* Left flare: solid near the tab's side (right edge) and baseline, arc cut
-   from the top-left; right flare is the mirror image. */
-.tabs-top-active-tab::before {
-  left: -${ds.sizes.tabFlare}px;
-  background: radial-gradient(circle at 0 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
-}
-.tabs-top-active-tab::after {
-  right: -${ds.sizes.tabFlare}px;
-  background: radial-gradient(circle at 100% 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
-}
 /* Sidebar row meta: project monogram hidden, agent icon + short model text. */
 [data-tabs-top-project-hidden="1"], [data-tabs-top-provider-hidden="1"] { display: none !important; }
 .tabs-top-agent-icon {
@@ -293,9 +273,6 @@ export const style = {
     flex: "1 1 auto",
     height: "100%",
     boxSizing: "border-box",
-    // bleed padding so the active tab's bottom flares are not clipped
-    padding: `0 ${ds.sizes.tabFlare}px`,
-    margin: `0 -${ds.sizes.tabFlare}px`,
     position: "relative",
     overflowX: "auto",
     overflowY: "hidden",
@@ -615,7 +592,7 @@ export const pillStyle = (opts: { active: boolean; dots?: boolean; color?: strin
     fontWeight: ds.typography.weights.semibold,
     boxShadow: opts.active ? ds.shadows.pillActive : ds.shadows.none,
   };
-  return opts.active ? ({ ...base, ["--tabs-tab-color"]: ds.colors.activeBg } as CSSProperties) : base;
+  return base;
 };
 
 export const menuPopupStyle = (extra: CSSProperties): CSSProperties => ({
