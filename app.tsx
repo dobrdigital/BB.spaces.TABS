@@ -840,20 +840,28 @@ function WorkspaceTabs() {
     const projectLine = nameEl?.parentElement;
     if (!nameEl || !projectLine) return;
     const provider = thread.providerId ?? "";
+    // The row's own provider icon lives in the bottom meta line; we clone it
+    // into the project line and hide the original so only one is visible.
+    const meta = Array.from(card.children).find(
+      (el): el is HTMLElement => el instanceof HTMLElement && el.classList.contains("text-2xs") && el.classList.contains("mt-0.5"),
+    );
+    const metaProviderIcon = meta?.querySelector<HTMLElement>("[data-provider-logo]")?.closest<HTMLElement>('[role="img"]') ?? null;
     let icon = projectLine.querySelector<HTMLElement>(":scope > [data-tabs-top-agent]");
     if (!icon || icon.dataset.provider !== provider) {
       if (icon) icon.remove();
-      const logoInner = card.querySelector<HTMLElement>("[data-provider-logo]");
-      const srcIcon = logoInner?.closest<HTMLElement>('[role="img"]') ?? null;
-      if (srcIcon) {
-        const clone = srcIcon.cloneNode(true) as HTMLElement;
+      if (metaProviderIcon) {
+        const clone = metaProviderIcon.cloneNode(true) as HTMLElement;
+        delete clone.dataset.tabsTopProviderHidden;
         clone.dataset.tabsTopAgent = "1";
         clone.dataset.provider = provider;
         clone.classList.add("tabs-top-agent-icon");
-        clone.title = srcIcon.getAttribute("aria-label") ?? provider;
+        clone.title = metaProviderIcon.getAttribute("aria-label") ?? provider;
         projectLine.insertBefore(clone, nameEl);
         icon = clone;
       }
+    }
+    if (icon && metaProviderIcon) {
+      if (metaProviderIcon.dataset.tabsTopProviderHidden !== "1") metaProviderIcon.dataset.tabsTopProviderHidden = "1";
     }
     // Hide the project icon (monogram letter or custom project image — both
     // sit right before the project name) only while an agent icon is shown.
@@ -1080,6 +1088,9 @@ function WorkspaceTabs() {
       for (const b of (rootEl as HTMLElement).querySelectorAll<HTMLElement>("[data-tabs-top-agent], [data-tabs-top-model]")) b.remove();
       for (const m of (rootEl as HTMLElement).querySelectorAll<HTMLElement>("[data-tabs-top-project-hidden]")) {
         delete m.dataset.tabsTopProjectHidden;
+      }
+      for (const m of (rootEl as HTMLElement).querySelectorAll<HTMLElement>("[data-tabs-top-provider-hidden]")) {
+        delete m.dataset.tabsTopProviderHidden;
       }
     };
   }, [activeEnv, envOfThread, envLabels, currentThreadId, colorTick, stateLoaded, modelTick]);

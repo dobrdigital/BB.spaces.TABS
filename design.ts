@@ -187,7 +187,7 @@ export const globalCss = `
   background: radial-gradient(circle at 100% 0, transparent 0 ${ds.sizes.tabFlare - 0.5}px, var(--tabs-tab-color) ${ds.sizes.tabFlare}px);
 }
 /* Sidebar row meta: project monogram hidden, agent icon + short model text. */
-[data-tabs-top-project-hidden="1"] { display: none !important; }
+[data-tabs-top-project-hidden="1"], [data-tabs-top-provider-hidden="1"] { display: none !important; }
 .tabs-top-agent-icon {
   display: inline-flex;
   align-items: center;
