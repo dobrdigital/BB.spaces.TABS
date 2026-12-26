@@ -320,6 +320,10 @@ export const style = {
     fontWeight: ds.typography.weights.hairline,
     color: ds.colors.activeText,
     flexShrink: 0,
+    // Same 0.5px optical offset as the tab label so the count sits on the
+    // same line as the workspace name.
+    position: "relative",
+    top: "0.5px",
   } as CSSProperties,
 
   pillDots: {
