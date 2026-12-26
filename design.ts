@@ -286,6 +286,8 @@ export const style = {
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
+    position: "relative",
+    top: 1,
   } as CSSProperties,
 
   pillBadgeSlot: {
