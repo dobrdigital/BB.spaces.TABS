@@ -7,7 +7,7 @@ Duet-style workspace tabs pinned to the top of the BB window: one colored pill p
 - **Workspace tabs** — one colored pill per workspace/environment. Click switches the sidebar filter to that workspace and opens its last thread; if the thread is already open nothing navigates.
 - **Status dot** — black idle, blinking green while working, red on error / pending interaction.
 - **Counters** — white session count on each tab; the **All** tab shows the total number of sessions.
-- **Chevron menu** (active tab) — the workspace's threads as bento cards (title, relative time, agent icon, model), including subagents nested under their parent session, with live search by title or id.
+- **Chevron menu** (active tab) — the workspace's threads as bento cards (title, relative time, agent icon, model), including subagents nested under their parent session, with live search by title or id and full keyboard navigation.
 - **Color palette** — pick any of the 18 palette colors (or a random one) from the tab menu.
 - **Tab menu** (⋯) — color palette, rename (inline input), pin/unpin, new workspace, new thread, close workspace.
 - **Pinned tabs & drag reorder** — pinned tabs come first; drag tabs to reorder them (pinned and unpinned groups separately). Order, pins and state are shared across windows via the plugin server kv.
@@ -17,7 +17,7 @@ Duet-style workspace tabs pinned to the top of the BB window: one colored pill p
 - **⟳ Restore closed** — brings back hidden workspaces.
 - **All view badges** — with the All tab selected, every session row in the sidebar gets a mini workspace pill in the workspace's own color.
 - **Agent icon + model label** — sidebar session rows show the agent/provider icon instead of the project icon, plus the session's short model name in tiny text next to the project name.
-- **Keyboard shortcuts** — `Alt+1…9` switches to the N-th workspace tab, `Alt+0` selects All, `Alt+←/→` cycles through tabs.
+- **Keyboard shortcuts** — `Alt+1…9` switches to the N-th workspace tab, `Alt+0` selects All, `Alt+←/→` cycles through tabs. The strip follows WAI-ARIA Tabs: focus a tab, then `←/→`, `Home/End`, `Delete` closes, `Shift+F10` opens the tab menu. In the session list: `↑/↓/Home/End`, `Enter` opens the highlighted card.
 - **New thread in the active workspace** — the sidebar "New dialog" button and empty-workspace navigation pin the composer to the active workspace (`projectId` + `environmentId`).
 - **Subagents and shelves** — child threads follow their root ancestor's workspace; the collapsed `Active (N)` sidebar shelf auto-expands when the active workspace has sessions.
 - Works on desktop, web and Android APK (`safe-area-inset-top` respected).

@@ -9,9 +9,9 @@
 // UI language: English default, Russian switchable (burger menu).
 import { definePluginApp, experimental_showErrorToast, experimental_useProviders, experimental_useSidebarThreads, useBbNavigate, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
-import { Component, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ds, globalCss, interactions, menuItemStyle, palette, pillStyle, statusDotBase, statusDotInner, style, swatchStyle, threadDotColor } from "./design";
+import { ds, dropLineShadow, globalCss, interactions, menuItemStyle, palette, pendingBadge, pillStyle, statusDotBase, statusDotInner, style, swatchStyle, threadDotColor } from "./design";
 
 const STORAGE_KEY = "tabs-top.activeEnv";
 const LAST_THREAD_KEY = "tabs-top.lastThread";
@@ -21,6 +21,9 @@ type Lang = "en" | "ru";
 
 const T = {
   all: { en: "All", ru: "Все" },
+  tabsLabel: { en: "Workspaces", ru: "Воркспейсы" },
+  sessionsLabel: { en: "Sessions", ru: "Сессии" },
+  needsInput: { en: "Needs input", ru: "Ждёт ответа" },
   dotsTitle: { en: "Tab menu", ru: "Меню вкладки" },
   changeColor: { en: "Change color", ru: "Сменить цвет" },
   colorTitle: { en: "Tab color", ru: "Цвет вкладки" },
@@ -201,12 +204,12 @@ function ShellShift() {
   return <style>{globalCss}</style>;
 }
 
-type WorkspaceState = "idle" | "working" | "error";
+type WorkspaceState = "idle" | "working" | "error" | "pending";
 
 function workspaceState(envThreads: SidebarThread[]): WorkspaceState {
   let working = false;
   for (const t of envThreads) {
-    if (t.hasPendingInteraction) return "error";
+    if (t.hasPendingInteraction) return "pending";
     const state = typeof t.runtimeStatus === "string" ? t.runtimeStatus : null;
     if (state === "error") return "error";
     if (state === "active" || state === "starting" || state === "stopping" || state === "provisioning" || state === "waiting-for-host") working = true;
@@ -215,8 +218,19 @@ function workspaceState(envThreads: SidebarThread[]): WorkspaceState {
 }
 
 // Status dot: the black idle dot is the backing layer (bigger); green/red
-// render on top of it at the regular size.
-function StatusDot({ state, size = ds.sizes.statusDotSize, onDark = false }: { state: WorkspaceState; size?: number; onDark?: boolean }) {
+// render on top of it at the regular size. Pending input gets a "?" badge.
+function StatusDot({
+  state,
+  size = ds.sizes.statusDotSize,
+  onDark = false,
+  title,
+}: {
+  state: WorkspaceState;
+  size?: number;
+  onDark?: boolean;
+  title?: string;
+}) {
+  if (state === "pending") return <span style={pendingBadge(size)} title={title}>?</span>;
   const innerStyle = statusDotInner(state, size, onDark);
   return <span style={statusDotBase(size)}>{innerStyle && <span style={innerStyle} />}</span>;
 }
@@ -306,7 +320,9 @@ function WorkspaceTabs() {
   const [renaming, setRenaming] = useState<{ envId: string; value: string; x: number; y: number } | null>(null);
   const [paletteFor, setPaletteFor] = useState<{ envId: string; x: number; y: number } | null>(null);
   const [threadQuery, setThreadQuery] = useState("");
+  const [threadSel, setThreadSel] = useState(0);
   const [dragEnv, setDragEnv] = useState<string | null>(null);
+  const [dragTarget, setDragTarget] = useState<{ envId: string; after: boolean } | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const creatingRef = useRef(false);
   const reqSeqRef = useRef(0);
@@ -1117,6 +1133,7 @@ function WorkspaceTabs() {
       setRenaming(null);
       setPaletteFor(null);
       setThreadQuery("");
+      setThreadSel(0);
     };
     const onClick = (e: MouseEvent) => {
       if ((e.target as Element | null)?.closest?.("[data-tabs-popup]")) return;
@@ -1200,6 +1217,92 @@ function WorkspaceTabs() {
   const threadMenuItems = threadMenuQuery
     ? threadMenuAll.filter((t) => `${t.title ?? t.titleFallback ?? ""} ${t.id}`.toLowerCase().includes(threadMenuQuery))
     : threadMenuAll;
+  const threadSelIdx = threadMenuItems.length === 0 ? -1 : Math.min(Math.max(threadSel, 0), threadMenuItems.length - 1);
+  const threadSelectedId = threadSelIdx >= 0 ? `tabs-top-thread-${threadMenuItems[threadSelIdx].id}` : undefined;
+  useEffect(() => {
+    if (!threadSelectedId) return;
+    document.getElementById(threadSelectedId)?.scrollIntoView({ block: "nearest" });
+  }, [threadSelectedId]);
+
+  // Keep keyboard focus on a tab after activation: BB's router may move
+  // focus into the opened thread a moment later, so retry a few times.
+  const keepTabFocus = (envId: string | null) => {
+    const attempt = () => {
+      const sc = document.querySelector<HTMLElement>('[data-tabs-scroller]');
+      if (!sc) return;
+      const el = envId
+        ? sc.querySelector<HTMLElement>(`[role="tab"][data-env="${envId}"]`)
+        : sc.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (!el) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active === el) return;
+      if (!active || active === document.body || !sc.contains(active)) el.focus({ preventScroll: true });
+    };
+    for (const ms of [40, 120, 300, 600]) window.setTimeout(attempt, ms);
+  };
+
+  // WAI-ARIA Tabs keyboard model for the workspace strip (roving tabindex:
+  // only the active tab is in the tab sequence, arrows move focus+activate).
+  const onTablistKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const tabs = Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
+    const currentEl = document.activeElement as HTMLElement | null;
+    const idx = currentEl ? tabs.indexOf(currentEl) : -1;
+    if (idx < 0) return;
+    const focusTab = (nextIdx: number) => {
+      const idx2 = (nextIdx + tabs.length) % tabs.length;
+      const el = tabs[idx2];
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const envId = el.dataset.env ?? "";
+      if (envId === "") setActiveEnv("");
+      else {
+        setActiveEnv(envId);
+        openWorkspace(envId);
+      }
+      // Navigating to a thread may move focus into the thread page — keep
+      // keyboard focus on the tab we just activated (roving tabindex).
+      keepTabFocus(envId || null);
+    };
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      focusTab(idx + 1);
+      return;
+    }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      focusTab(idx - 1);
+      return;
+    }
+    if (e.key === "Home") {
+      e.preventDefault();
+      focusTab(0);
+      return;
+    }
+    if (e.key === "End") {
+      e.preventDefault();
+      focusTab(tabs.length - 1);
+      return;
+    }
+    const envId = tabs[idx].dataset.env ?? "";
+    if (e.key === "Delete" && envId) {
+      e.preventDefault();
+      const neighborEl = tabs[idx + 1] ?? tabs[idx - 1];
+      const neighborEnv = neighborEl?.dataset.env ?? null;
+      closeWorkspace(envId);
+      keepTabFocus(neighborEnv);
+      return;
+    }
+    if (e.shiftKey && (e.key === "F10" || e.key === "ContextMenu")) {
+      if (!envId) return;
+      e.preventDefault();
+      const r = tabs[idx].getBoundingClientRect();
+      setMenu({
+        envId,
+        x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.menu)),
+        y: clampPopupY(r.bottom + ds.popup.gap),
+      });
+    }
+  };
 
   const pill = (opts: {
     key: string;
@@ -1215,6 +1318,7 @@ function WorkspaceTabs() {
     maxWidth?: number;
     draggable?: boolean;
     dragging?: boolean;
+    dropSide?: "before" | "after" | null;
     onDragStart?: (e: DragEvent<HTMLDivElement>) => void;
     onDragOver?: (e: DragEvent<HTMLDivElement>) => void;
     onDrop?: (e: DragEvent<HTMLDivElement>) => void;
@@ -1229,7 +1333,10 @@ function WorkspaceTabs() {
       <div
         key={opts.key}
         data-env={opts.colorIdx}
-        className={opts.active ? "tabs-top-active-tab" : undefined}
+        role="tab"
+        aria-selected={opts.active}
+        tabIndex={opts.active ? 0 : -1}
+        className={opts.active ? "tabs-top-tab tabs-top-active-tab" : "tabs-top-tab"}
         onClick={opts.onClick}
         title={opts.title}
         draggable={opts.draggable || undefined}
@@ -1242,11 +1349,12 @@ function WorkspaceTabs() {
         style={{
           ...pillStyle({ active: opts.active, dots: opts.dots, color: hex, maxWidth: opts.maxWidth }),
           ...(opts.dragging ? { opacity: ds.opacity.dragging } : null),
+          ...(opts.dropSide ? { boxShadow: dropLineShadow(opts.dropSide, opts.active) } : null),
         }}
         onMouseEnter={(e) => interactions.pillEnter(e, opts.active)}
         onMouseLeave={interactions.pillLeave}
       >
-        {opts.status && <StatusDot state={opts.status} size={ds.sizes.statusDotSize} onDark={opts.active} />}
+        {opts.status && <StatusDot state={opts.status} size={ds.sizes.statusDotSize} onDark={opts.active} title={tr(lang, "needsInput")} />}
         <span style={style.pillLabel}>{opts.label}</span>
         {opts.pinned && (
           <span title={tr(lang, "pin")} style={style.pinWrap}>
@@ -1294,7 +1402,14 @@ function WorkspaceTabs() {
     <>
       <ShellShift />
       <div style={style.bar} data-colors={colorTick}>
-        <div ref={scrollerRef} data-tabs-scroller="" style={style.scroller}>
+        <div
+          ref={scrollerRef}
+          data-tabs-scroller=""
+          role="tablist"
+          aria-label={tr(lang, "tabsLabel")}
+          onKeyDown={onTablistKeyDown}
+          style={style.scroller}
+        >
           {pill({
             key: "all",
             active: activeEnv === "",
@@ -1326,6 +1441,7 @@ function WorkspaceTabs() {
               pinned: pinnedIds.includes(env.id),
               draggable: true,
               dragging: dragEnv === env.id,
+              dropSide: dragTarget?.envId === env.id ? (dragTarget.after ? "after" : "before") : null,
               onDragStart: (e) => {
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", env.id);
@@ -1335,6 +1451,9 @@ function WorkspaceTabs() {
                 if (dragEnv && dragEnv !== env.id && pinnedIds.includes(dragEnv) === pinnedIds.includes(env.id)) {
                   e.preventDefault();
                   e.dataTransfer.dropEffect = "move";
+                  const r = e.currentTarget.getBoundingClientRect();
+                  const after = e.clientX > r.left + r.width / 2;
+                  if (dragTarget?.envId !== env.id || dragTarget.after !== after) setDragTarget({ envId: env.id, after });
                 }
               },
               onDrop: (e) => {
@@ -1345,8 +1464,12 @@ function WorkspaceTabs() {
                   reorderTabs(dragged, env.id, e.clientX > r.left + r.width / 2);
                 }
                 setDragEnv(null);
+                setDragTarget(null);
               },
-              onDragEnd: () => setDragEnv(null),
+              onDragEnd: () => {
+                setDragEnv(null);
+                setDragTarget(null);
+              },
               onContextMenu: (e) => {
                 e.preventDefault();
                 setMenu({
@@ -1366,11 +1489,14 @@ function WorkspaceTabs() {
                 isActive && envThreads.length > 0 ? (
                   <button
                     type="button"
+                    tabIndex={-1}
                     title={tr(lang, "chevronTitle")}
+                    aria-label={tr(lang, "chevronTitle")}
                     onClick={(e) => {
                       e.stopPropagation();
                       const r = e.currentTarget.getBoundingClientRect();
                       setThreadQuery("");
+                      setThreadSel(0);
                       setThreadMenu({ envId: env.id, x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.thread)), y: clampPopupY(r.bottom + ds.popup.gap) });
                     }}
                     style={style.chevronButton}
@@ -1515,7 +1641,7 @@ function WorkspaceTabs() {
                   onMouseEnter={interactions.menuItemEnter}
                   onMouseLeave={interactions.menuItemLeave}
                 >
-                  <StatusDot state={state} size={ds.sizes.statusDotSmallSize} />
+                  <StatusDot state={state} size={ds.sizes.statusDotSmallSize} title={tr(lang, "needsInput")} />
                   <span style={style.threadTitle}>{labelOf(env, envThreads)}</span>
                   {envThreads.length > 0 && <span style={style.menuCount}>{envThreads.length}</span>}
                 </div>
@@ -1540,17 +1666,49 @@ function WorkspaceTabs() {
           >
             <input
               autoFocus
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="tabs-top-session-list"
+              aria-autocomplete="list"
+              aria-activedescendant={threadSelectedId}
               value={threadQuery}
-              onChange={(e) => setThreadQuery(e.target.value)}
+              onChange={(e) => {
+                setThreadQuery(e.target.value);
+                setThreadSel(0);
+              }}
               placeholder={tr(lang, "searchThreads")}
               style={style.searchInput}
               onKeyDown={(e) => {
+                const len = threadMenuItems.length;
                 if (e.key === "Escape") {
                   setThreadMenu(null);
                   setThreadQuery("");
+                  return;
                 }
-                if (e.key === "Enter" && threadMenuItems[0]) {
-                  navigate.toThread(threadMenuItems[0].id);
+                if (e.key === "ArrowDown" && len > 0) {
+                  e.preventDefault();
+                  setThreadSel((threadSelIdx + 1 + len) % len);
+                  return;
+                }
+                if (e.key === "ArrowUp" && len > 0) {
+                  e.preventDefault();
+                  setThreadSel((threadSelIdx - 1 + len) % len);
+                  return;
+                }
+                if (e.key === "Home" && len > 0) {
+                  e.preventDefault();
+                  setThreadSel(0);
+                  return;
+                }
+                if (e.key === "End" && len > 0) {
+                  e.preventDefault();
+                  setThreadSel(len - 1);
+                  return;
+                }
+                if (e.key === "Enter") {
+                  const target = threadMenuItems[threadSelIdx] ?? threadMenuItems[0];
+                  if (!target) return;
+                  navigate.toThread(target.id);
                   setThreadMenu(null);
                   setThreadQuery("");
                 }
@@ -1559,24 +1717,39 @@ function WorkspaceTabs() {
             {threadMenuItems.length === 0 ? (
               <div style={style.paletteEmpty}>{tr(lang, "noSessions")}</div>
             ) : (
-              <div style={style.threadList}>
-                {threadMenuItems.map((t) => {
+              <div role="listbox" id="tabs-top-session-list" aria-label={tr(lang, "sessionsLabel")} style={style.threadList}>
+                {threadMenuItems.map((t, index) => {
                   const isCurrent = t.id === currentThreadId;
+                  const isSelected = index === threadSelIdx;
                   const modelShort = shortModel(modelCacheRef.current.get(t.id)) || t.providerId || "";
                   return (
                     <div
                       key={t.id}
+                      id={`tabs-top-thread-${t.id}`}
+                      role="option"
+                      aria-selected={isSelected}
                       onClick={() => {
                         navigate.toThread(t.id);
                         setThreadMenu(null);
                         setThreadQuery("");
                       }}
-                      style={{ ...style.threadCard, ...(isCurrent ? style.threadCardActive : null) }}
-                      onMouseEnter={(e) => interactions.pillEnter(e, false)}
+                      style={{
+                        ...style.threadCard,
+                        ...(isCurrent ? style.threadCardActive : null),
+                        ...(isSelected ? style.threadCardSelected : null),
+                      }}
+                      onMouseEnter={(e) => {
+                        setThreadSel(index);
+                        interactions.pillEnter(e, false);
+                      }}
                       onMouseLeave={interactions.pillLeave}
                     >
                       <div style={style.threadCardTop}>
-                        <span style={{ ...style.threadDot, background: threadDotColor(t.hasPendingInteraction, t.runtimeStatus) }} />
+                        {t.hasPendingInteraction ? (
+                          <span style={style.threadPending} title={tr(lang, "needsInput")}>?</span>
+                        ) : (
+                          <span style={{ ...style.threadDot, background: threadDotColor(t.runtimeStatus) }} />
+                        )}
                         <span style={{ ...style.threadCardTitle, ...(isCurrent ? style.threadCardTitleActive : null) }}>
                           {t.title ?? t.titleFallback ?? t.id}
                         </span>

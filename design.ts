@@ -114,6 +114,9 @@ export const ds = {
     threadDotActive: "#fb923c",
     threadDotIdle: "#4b5563",
     idleDotOnDark: "#71717a",
+    pendingDot: "#f59e0b",
+    focusRing: "#ffffff",
+    dropLine: "#ffffff",
     transparent: "transparent",
   },
   shadows: {
@@ -167,6 +170,10 @@ export const globalCss = `
 @keyframes tabsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 /* Active tab: a browser-style tab anchored to the bar bottom — rounded top,
    flat bottom and concave flares blending into the bar line. */
+.tabs-top-tab:focus-visible {
+  outline: 2px solid ${ds.colors.focusRing};
+  outline-offset: -2px;
+}
 .tabs-top-active-tab { border-radius: ${ds.sizes.tabRadius}px ${ds.sizes.tabRadius}px 0 0 !important; }
 .tabs-top-active-tab::before, .tabs-top-active-tab::after {
   content: "";
@@ -513,6 +520,26 @@ export const style = {
     background: "rgba(255,255,255,0.09)",
   } as CSSProperties,
 
+  threadCardSelected: {
+    border: `1px solid ${ds.colors.borderInput}`,
+    background: "rgba(255,255,255,0.12)",
+  } as CSSProperties,
+
+  threadPending: {
+    width: 12,
+    height: 12,
+    borderRadius: ds.radii.pill,
+    flexShrink: 0,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: ds.colors.pendingDot,
+    color: ds.colors.activeBg,
+    fontSize: 9,
+    fontWeight: ds.typography.weights.bold,
+    lineHeight: 1,
+  } as CSSProperties,
+
   threadCardTop: {
     display: "flex",
     alignItems: "center",
@@ -625,7 +652,19 @@ export const statusDotBase = (size: number): CSSProperties => ({
   display: "inline-block",
 });
 
-export const statusDotInner = (state: "idle" | "working" | "error", size: number, onDark = false): CSSProperties | null => {
+export const pendingBadge = (size: number): CSSProperties => ({
+  ...style.threadPending,
+  width: size,
+  height: size,
+  fontSize: Math.max(7, Math.round(size * 0.68)),
+});
+
+export const dropLineShadow = (side: "before" | "after", active: boolean): string => {
+  const line = `inset ${side === "after" ? "-2px" : "2px"} 0 0 ${ds.colors.dropLine}`;
+  return active ? `${ds.shadows.pillActive}, ${line}` : line;
+};
+
+export const statusDotInner = (state: "idle" | "working" | "error" | "pending", size: number, onDark = false): CSSProperties | null => {
   const inner = size * (2 / 3);
   const common: CSSProperties = {
     position: "absolute",
@@ -641,8 +680,8 @@ export const statusDotInner = (state: "idle" | "working" | "error", size: number
   return null;
 };
 
-export const threadDotColor = (hasPendingInteraction?: boolean, runtimeStatus?: string | null): string => {
-  if (hasPendingInteraction) return ds.colors.dangerText;
+export const threadDotColor = (runtimeStatus?: string | null): string => {
+  if (runtimeStatus === "error") return ds.colors.dangerText;
   if (runtimeStatus === "active" || runtimeStatus === "starting") return ds.colors.threadDotActive;
   return ds.colors.threadDotIdle;
 };
