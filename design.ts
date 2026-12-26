@@ -58,13 +58,13 @@ export const ds = {
   typography: {
     family: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
     sizes: {
-      badge: 9,
-      tiny: 10,
-      restore: 11,
-      status: 12,
-      pill: 12,
-      menu: 12.5,
-      input: 13,
+      badge: 10,
+      tiny: 11,
+      restore: 12,
+      status: 13,
+      pill: 13,
+      menu: 13.5,
+      input: 14,
     },
     weights: {
       hairline: 100,
@@ -296,6 +296,8 @@ export const style = {
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
+    position: "relative",
+    top: "0.5px",
   } as CSSProperties,
 
   pillBadgeSlot: {
