@@ -308,8 +308,10 @@ export const style = {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
-    width: ds.sizes.dotsSize,
-    height: ds.sizes.dotsSize,
+    // Same 16px line box as the tab label so the dots icon sits on the exact
+    // same vertical line in active and idle tabs.
+    width: ds.typography.lineHeights.pill,
+    height: ds.typography.lineHeights.pill,
     opacity: ds.opacity.dots,
     flexShrink: 0,
   } as CSSProperties,
@@ -325,6 +327,8 @@ export const style = {
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",
+    width: ds.typography.lineHeights.pill,
+    height: ds.typography.lineHeights.pill,
     border: "none",
     background: ds.colors.transparent,
     color: ds.colors.activeText,
