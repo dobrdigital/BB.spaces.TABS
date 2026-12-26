@@ -33,7 +33,7 @@ export const ds = {
     plusIconSize: 20,
     menuMinWidth: 200,
     burgerMinWidth: 190,
-    threadMenuMinWidth: 240,
+    threadMenuMinWidth: 296,
     renameInputWidth: 200,
     swatchSize: 18,
     paletteColumns: 6,
@@ -487,6 +487,77 @@ export const style = {
     height: 6,
     borderRadius: ds.radii.pill,
     flexShrink: 0,
+  } as CSSProperties,
+
+  threadList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: ds.gaps.bar,
+  } as CSSProperties,
+
+  threadCard: {
+    display: "flex",
+    flexDirection: "column",
+    gap: ds.gaps.sm,
+    padding: "8px 10px",
+    borderRadius: ds.radii.lg + 2,
+    border: `1px solid ${ds.colors.border}`,
+    background: "rgba(255,255,255,0.04)",
+    cursor: "pointer",
+    boxSizing: "border-box",
+    transition: "background 120ms ease, border-color 120ms ease",
+  } as CSSProperties,
+
+  threadCardActive: {
+    border: `1px solid ${ds.colors.borderStrong}`,
+    background: "rgba(255,255,255,0.09)",
+  } as CSSProperties,
+
+  threadCardTop: {
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.bar,
+    minWidth: 0,
+  } as CSSProperties,
+
+  threadCardTitle: {
+    flex: "1 1 auto",
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: ds.typography.sizes.menu,
+    color: ds.colors.textMenu,
+  } as CSSProperties,
+
+  threadCardTitleActive: {
+    color: ds.colors.textCurrentThread,
+    fontWeight: ds.typography.weights.semibold,
+  } as CSSProperties,
+
+  threadCardTime: {
+    flexShrink: 0,
+    fontSize: ds.typography.sizes.tiny,
+    color: ds.colors.textMuted,
+    fontVariantNumeric: "tabular-nums",
+  } as CSSProperties,
+
+  threadCardMeta: {
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.sm,
+    minWidth: 0,
+    paddingLeft: ds.typography.sizes.pill,
+  } as CSSProperties,
+
+  threadCardModel: {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+    fontSize: ds.typography.sizes.badge,
+    lineHeight: ds.typography.lineHeights.badge,
+    color: ds.colors.textMuted,
   } as CSSProperties,
 };
 

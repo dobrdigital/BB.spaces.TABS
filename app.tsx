@@ -7,7 +7,7 @@
 // close), burger overflow menu, ⊕ create, ⟳ restore closed.
 // State shared across windows via the plugin server kv (RPC).
 // UI language: English default, Russian switchable (burger menu).
-import { definePluginApp, experimental_showErrorToast, experimental_useSidebarThreads, useBbNavigate, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, experimental_showErrorToast, experimental_useProviders, experimental_useSidebarThreads, useBbNavigate, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
 import { Component, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -60,6 +60,17 @@ function shortModel(raw?: string | null): string {
   let s = parts.length > 0 ? parts[parts.length - 1] : raw;
   s = s.replace(/-latest$/i, "").replace(/:(free|beta)$/i, "");
   return s;
+}
+
+function shortAgo(ts: number): string {
+  const diff = Date.now() - ts;
+  if (!Number.isFinite(diff) || diff < 0) return "";
+  const m = Math.floor(diff / 60000);
+  if (m < 1) return "<1m";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d`;
 }
 
 type ColorMap = Record<string, string>;
@@ -233,6 +244,7 @@ class Boundary extends Component<{ children: ReactNode }, { error: string | null
 
 function WorkspaceTabs() {
   const { threads } = experimental_useSidebarThreads();
+  const providersState = experimental_useProviders();
   const navigate = useBbNavigate();
   const sdk = useSdk();
   const rpc = useRpc<typeof rpcContract>();
@@ -1135,6 +1147,54 @@ function WorkspaceTabs() {
 
   const activeThread = visibleThreads.find((t) => t.id === currentThreadId);
   const activeThreadEnv = activeThread?.environment?.id ?? null;
+  const providerById = useMemo(
+    () => new Map(providersState.providers.map((p) => [p.id, p])),
+    [providersState.providers],
+  );
+  const providerIcon = (providerId?: string | null) => {
+    const info = providerId ? providerById.get(providerId) : undefined;
+    const name = info?.displayName ?? providerId ?? "";
+    const logo = info?.logoUrl ?? null;
+    if (logo) {
+      return (
+        <span
+          title={name}
+          style={{
+            width: 12,
+            height: 12,
+            flexShrink: 0,
+            backgroundColor: ds.colors.textMenu,
+            maskImage: `url(${logo})`,
+            WebkitMaskImage: `url(${logo})`,
+            maskRepeat: "no-repeat",
+            maskPosition: "center",
+            maskSize: "contain",
+            WebkitMaskSize: "contain",
+          }}
+        />
+      );
+    }
+    return (
+      <span
+        title={name}
+        style={{
+          width: 12,
+          height: 12,
+          borderRadius: 3,
+          flexShrink: 0,
+          background: ds.colors.textMuted,
+          color: ds.colors.surface,
+          fontSize: 8,
+          fontWeight: 700,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {(name[0] ?? "?").toUpperCase()}
+      </span>
+    );
+  };
   const threadMenuAll = threadMenu ? threadsByEnv.get(threadMenu.envId) ?? [] : [];
   const threadMenuQuery = threadQuery.trim().toLowerCase();
   const threadMenuItems = threadMenuQuery
@@ -1473,6 +1533,7 @@ function WorkspaceTabs() {
               left: threadMenu.x,
               top: threadMenu.y,
               minWidth: ds.sizes.threadMenuMinWidth,
+              width: ds.sizes.threadMenuMinWidth,
               maxHeight: ds.popup.maxHeightThread,
               overflowY: "auto",
             }}
@@ -1498,22 +1559,37 @@ function WorkspaceTabs() {
             {threadMenuItems.length === 0 ? (
               <div style={style.paletteEmpty}>{tr(lang, "noSessions")}</div>
             ) : (
-              threadMenuItems.map((t) => (
-                <div
-                  key={t.id}
-                  onClick={() => {
-                    navigate.toThread(t.id);
-                    setThreadMenu(null);
-                    setThreadQuery("");
-                  }}
-                  style={menuItemStyle(t.id === currentThreadId)}
-                  onMouseEnter={interactions.menuItemEnter}
-                  onMouseLeave={interactions.menuItemLeave}
-                >
-                  <span style={{ ...style.threadDot, background: threadDotColor(t.hasPendingInteraction, t.runtimeStatus) }} />
-                  <span style={style.threadTitle}>{t.title ?? t.titleFallback ?? t.id}</span>
-                </div>
-              ))
+              <div style={style.threadList}>
+                {threadMenuItems.map((t) => {
+                  const isCurrent = t.id === currentThreadId;
+                  const modelShort = shortModel(modelCacheRef.current.get(t.id)) || t.providerId || "";
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => {
+                        navigate.toThread(t.id);
+                        setThreadMenu(null);
+                        setThreadQuery("");
+                      }}
+                      style={{ ...style.threadCard, ...(isCurrent ? style.threadCardActive : null) }}
+                      onMouseEnter={(e) => interactions.pillEnter(e, false)}
+                      onMouseLeave={interactions.pillLeave}
+                    >
+                      <div style={style.threadCardTop}>
+                        <span style={{ ...style.threadDot, background: threadDotColor(t.hasPendingInteraction, t.runtimeStatus) }} />
+                        <span style={{ ...style.threadCardTitle, ...(isCurrent ? style.threadCardTitleActive : null) }}>
+                          {t.title ?? t.titleFallback ?? t.id}
+                        </span>
+                        <span style={style.threadCardTime}>{shortAgo(t.updatedAt)}</span>
+                      </div>
+                      <div style={style.threadCardMeta}>
+                        {providerIcon(t.providerId)}
+                        <span style={style.threadCardModel}>{modelShort}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>,
           document.body,
