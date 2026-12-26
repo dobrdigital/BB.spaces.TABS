@@ -99,7 +99,9 @@ export default function createPlugin(bb: BbPluginApi) {
 
   bb.rpc.register(rpcContract, {
     async getState() {
-      return read();
+      // Read after queued mutations settle, so a focus resync never returns a
+      // snapshot older than a just-committed write.
+      return queue.then(() => read());
     },
     async setHidden({ ids }) {
       return mutate((state) => {
