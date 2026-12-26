@@ -229,10 +229,12 @@ function useCurrentThreadId(): string | null {
 function ShellShift() {
   useEffect(() => {
     if (document.getElementById("tabs-top-jetbrains-mono")) return;
+    const added: HTMLLinkElement[] = [];
     const add = (attrs: Record<string, string>) => {
       const el = document.createElement("link");
       for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
       document.head.appendChild(el);
+      added.push(el);
       return el;
     };
     add({ rel: "preconnect", href: "https://fonts.googleapis.com" });
@@ -242,6 +244,9 @@ function ShellShift() {
       rel: "stylesheet",
       href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100;400;500;600;700&display=swap",
     });
+    return () => {
+      for (const el of added) el.remove();
+    };
   }, []);
   return <style>{globalCss}</style>;
 }
@@ -364,6 +369,7 @@ function WorkspaceTabs() {
   const [paletteFor, setPaletteFor] = useState<{ envId: string; x: number; y: number } | null>(null);
   const [threadQuery, setThreadQuery] = useState("");
   const [threadSel, setThreadSel] = useState(0);
+  const [, setClockTick] = useState(0);
   const [dragEnv, setDragEnv] = useState<string | null>(null);
   const [dragTarget, setDragTarget] = useState<{ envId: string; after: boolean } | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -686,9 +692,10 @@ function WorkspaceTabs() {
       }
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const isArrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
-      if (!/^[0-9]$/.test(e.key) && !isArrow) return;
+      const digit = /^Digit([0-9])$/.exec(e.code)?.[1] ?? (/^[0-9]$/.test(e.key) ? e.key : null);
+      if (!digit && !isArrow) return;
       e.preventDefault();
-      if (e.key === "0") {
+      if (digit === "0") {
         actionsRef.current.setActiveEnv("");
         return;
       }
@@ -703,7 +710,7 @@ function WorkspaceTabs() {
         actionsRef.current.openWorkspace(env.id);
         return;
       }
-      const env = listRef.current[Number(e.key) - 1];
+      const env = listRef.current[Number(digit) - 1];
       if (!env) return;
       actionsRef.current.setActiveEnv(env.id);
       actionsRef.current.openWorkspace(env.id);
@@ -1170,7 +1177,8 @@ function WorkspaceTabs() {
       if ((activeEnvRef.current ?? "") === "") return;
       const btn = (e.target as Element | null)?.closest?.("button");
       if (!btn || btn.closest("[data-tabs-popup], [data-tabs-scroller]")) return;
-      if (!/^(new (thread|dialog)|новый (тред|диалог))$/i.test((btn.textContent ?? "").trim())) return;
+      const label = (btn.getAttribute("aria-label") ?? btn.textContent ?? "").trim();
+      if (!/^(new (thread|dialog|chat)|новый (тред|диалог|чат))$/i.test(label)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       composeRef.current(activeEnvRef.current);
@@ -1289,7 +1297,11 @@ function WorkspaceTabs() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
-    const onScroll = () => close();
+    const onScroll = (e: Event) => {
+      const t = e.target as Element | null;
+      if (t?.closest?.("[data-tabs-popup]")) return;
+      close();
+    };
     // attach async: the same click that opened the popup must not close it
     const attachTimer = setTimeout(() => {
       document.addEventListener("click", onClick);
@@ -1370,6 +1382,13 @@ function WorkspaceTabs() {
     if (!threadSelectedId) return;
     document.getElementById(threadSelectedId)?.scrollIntoView({ block: "nearest" });
   }, [threadSelectedId]);
+
+  // Keep relative timestamps fresh while the session menu is open.
+  useEffect(() => {
+    if (!threadMenu) return;
+    const timer = window.setInterval(() => setClockTick((v) => v + 1), 60000);
+    return () => window.clearInterval(timer);
+  }, [threadMenu]);
 
   // Keep keyboard focus on a tab after activation: BB's router may move
   // focus into the opened thread a moment later, so retry a few times.
@@ -1481,8 +1500,12 @@ function WorkspaceTabs() {
         key={opts.key}
         data-env={opts.colorIdx}
         role="tab"
+        aria-label={opts.label}
         aria-selected={opts.active}
         tabIndex={opts.active ? 0 : -1}
+        onMouseDown={(e) => {
+          if (e.button === 1) e.preventDefault();
+        }}
         className={opts.active ? "tabs-top-tab tabs-top-active-tab" : "tabs-top-tab"}
         onClick={opts.onClick}
         title={opts.title}
@@ -1744,6 +1767,7 @@ function WorkspaceTabs() {
               value={renaming.value}
               onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 if (e.key === "Enter") {
                   submitRename(renaming.envId, renaming.value);
                   setRenaming(null);
@@ -1764,7 +1788,7 @@ function WorkspaceTabs() {
               right: Math.max(ds.sizes.edgeMargin, window.innerWidth - burger.x - ds.popup.clampWidths.burger),
               top: burger.y,
               minWidth: ds.sizes.burgerMinWidth,
-              maxHeight: ds.popup.maxHeightBurger,
+              maxHeight: `min(${ds.popup.maxHeightBurger}, calc(100dvh - ${burger.y}px - 8px))`,
               overflowY: "auto",
             }}
           >
@@ -1823,7 +1847,7 @@ function WorkspaceTabs() {
               top: threadMenu.y,
               minWidth: ds.sizes.threadMenuMinWidth,
               width: ds.sizes.threadMenuMinWidth,
-              maxHeight: ds.popup.maxHeightThread,
+              maxHeight: `min(${ds.popup.maxHeightThread}, calc(100dvh - ${threadMenu.y}px - 8px))`,
               overflowY: "auto",
             }}
           >
@@ -1842,6 +1866,7 @@ function WorkspaceTabs() {
               placeholder={tr(lang, "searchThreads")}
               style={style.searchInput}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                 const len = threadMenuItems.length;
                 if (e.key === "Escape") {
                   setThreadMenu(null);
@@ -1988,7 +2013,14 @@ function WorkspaceTabs() {
         createPortal(
           <div
             data-tabs-popup=""
-            style={{ ...style.popup, left: menu.x, top: menu.y, minWidth: ds.sizes.menuMinWidth }}
+            style={{
+              ...style.popup,
+              left: menu.x,
+              top: menu.y,
+              minWidth: ds.sizes.menuMinWidth,
+              maxHeight: `calc(100dvh - ${menu.y}px - 8px)`,
+              overflowY: "auto",
+            }}
           >
             <div
               onClick={() => {

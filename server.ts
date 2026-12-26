@@ -21,7 +21,7 @@ export const rpcContract = defineRpcContract({
     output: z.object({ hidden: z.array(z.string()) }),
   },
   setColor: {
-    input: z.object({ envId: z.string(), color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
+    input: z.object({ envId: z.string().min(1).max(128), color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
     output: z.object({ colors: z.record(z.string(), z.string()) }),
   },
   setCreated: {
@@ -29,7 +29,7 @@ export const rpcContract = defineRpcContract({
     output: z.object({ createdIds: z.array(z.string()) }),
   },
   addCreated: {
-    input: z.object({ envId: z.string() }),
+    input: z.object({ envId: z.string().min(1).max(128) }),
     output: z.object({ createdIds: z.array(z.string()) }),
   },
   setPinned: {
@@ -150,8 +150,9 @@ export default function createPlugin(bb: BbPluginApi) {
   });
 
   return {
-    dispose() {
-      // nothing to dispose
+    async dispose() {
+      // Let queued kv writes settle before the plugin unloads (bounded wait).
+      await Promise.race([queue, new Promise<void>((resolve) => setTimeout(resolve, 1000))]);
     },
   };
 }

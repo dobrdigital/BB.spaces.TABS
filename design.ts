@@ -145,7 +145,7 @@ export const ds = {
     maxHeightThread: "60vh",
     gap: 6,
     verticalReserve: 240,
-    clampWidths: { menu: 210, thread: 260, rename: 220, burger: 200 },
+    clampWidths: { menu: 210, thread: 296, rename: 220, burger: 200 },
   },
   pill: {
     paddingDots: "4px 4px 4px 8px",
