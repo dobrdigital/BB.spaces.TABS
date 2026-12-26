@@ -150,6 +150,10 @@ export const ds = {
   pill: {
     paddingDots: "4px 4px 4px 8px",
     paddingPlain: "4px 12px",
+    // The active tab is 6px taller and flush with the bar bottom; extra bottom
+    // padding keeps its label on the same line as the idle pills' labels.
+    paddingDotsActive: "5px 4px 9px 8px",
+    paddingPlainActive: "5px 12px 9px",
   },
 } as const;
 
@@ -577,7 +581,13 @@ export const pillStyle = (opts: { active: boolean; dots?: boolean; color?: strin
     boxSizing: "border-box",
     // Same padding/weight in active and idle state: switching tabs must not
     // change a pill's width (otherwise the strip jumps).
-    padding: opts.dots ? ds.pill.paddingDots : ds.pill.paddingPlain,
+    padding: opts.dots
+      ? opts.active
+        ? ds.pill.paddingDotsActive
+        : ds.pill.paddingDots
+      : opts.active
+        ? ds.pill.paddingPlainActive
+        : ds.pill.paddingPlain,
     position: "relative",
     borderRadius: opts.active ? `${ds.sizes.tabRadius}px ${ds.sizes.tabRadius}px 0 0` : ds.radii.pill,
     alignSelf: opts.active ? "flex-end" : undefined,
