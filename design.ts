@@ -176,6 +176,12 @@ export const globalCss = `
 [data-tabs-scroller] { scrollbar-width: none; -ms-overflow-style: none; }
 [data-tabs-scroller]::-webkit-scrollbar { display: none; }
 @keyframes tabsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+/* Compact strip on narrow windows (mobile APK / small web widths): inactive
+   tabs collapse to status dot + count, the active tab keeps its label. */
+@media (max-width: 640px) {
+  [data-tabs-scroller] [role="tab"]:not(.tabs-top-active-tab) .tabs-top-pill-label { display: none !important; }
+  [data-tabs-scroller] [role="tab"]:not(.tabs-top-active-tab) { padding-left: 4px !important; padding-right: 4px !important; gap: 4px !important; }
+}
 .tabs-top-tab:focus-visible {
   outline: 2px solid ${ds.colors.focusRing};
   outline-offset: -2px;
@@ -582,6 +588,20 @@ export const style = {
     fontSize: ds.typography.sizes.badge,
     lineHeight: ds.typography.lineHeights.badge,
     color: ds.colors.textMuted,
+  } as CSSProperties,
+
+  threadCardActivity: {
+    marginLeft: "auto",
+    flexShrink: 0,
+    fontSize: ds.typography.sizes.badge,
+    lineHeight: ds.typography.lineHeights.badge,
+    color: ds.colors.pendingDot,
+    whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  threadCardTitleUnread: {
+    color: ds.colors.textCurrentThread,
+    fontWeight: ds.typography.weights.semibold,
   } as CSSProperties,
 };
 

@@ -65,6 +65,16 @@ function shortModel(raw?: string | null): string {
   return s;
 }
 
+function activityText(a?: { workflows?: number; backgroundAgents?: number; backgroundCommands?: number; planMode?: number } | null): string {
+  if (!a) return "";
+  const parts: string[] = [];
+  if (a.backgroundAgents) parts.push(`${a.backgroundAgents} agent${a.backgroundAgents > 1 ? "s" : ""}`);
+  if (a.workflows) parts.push(`${a.workflows} workflow${a.workflows > 1 ? "s" : ""}`);
+  if (a.backgroundCommands) parts.push(`${a.backgroundCommands} cmd${a.backgroundCommands > 1 ? "s" : ""}`);
+  if (a.planMode) parts.push("plan");
+  return parts.join(" · ");
+}
+
 function shortAgo(ts: number): string {
   const diff = Date.now() - ts;
   if (!Number.isFinite(diff) || diff < 0) return "";
@@ -108,6 +118,7 @@ type SidebarThread = {
   parentThreadId?: string | null;
   updatedAt: number;
   isHidden?: boolean;
+  isUnread?: boolean;
   hasPendingInteraction?: boolean;
   activity?: { workflows?: number; backgroundAgents?: number; backgroundCommands?: number; planMode?: number } | null;
   runtimeStatus?: string | null;
@@ -229,6 +240,8 @@ function workspaceState(envThreads: SidebarThread[]): WorkspaceState {
     const state = typeof t.runtimeStatus === "string" ? t.runtimeStatus : null;
     if (state === "error") return "error";
     if (state === "active" || state === "starting" || state === "stopping" || state === "provisioning" || state === "waiting-for-host") working = true;
+    const act = t.activity;
+    if (act && ((act.workflows ?? 0) > 0 || (act.backgroundAgents ?? 0) > 0 || (act.backgroundCommands ?? 0) > 0 || (act.planMode ?? 0) > 0)) working = true;
   }
   return working ? "working" : "idle";
 }
@@ -625,11 +638,25 @@ function WorkspaceTabs() {
   actionsRef.current = { setActiveEnv, openWorkspace };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const inputTarget = e.target as HTMLElement | null;
+      if (inputTarget && (inputTarget.tagName === "INPUT" || inputTarget.tagName === "TEXTAREA" || inputTarget.isContentEditable)) return;
+      // Ctrl+Tab / Ctrl+Shift+Tab cycles workspace tabs (same as Top Tabs /
+      // Workspace UI); browsers may reserve it, Electron lets the page see it.
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === "Tab") {
+        e.preventDefault();
+        const arr0 = listRef.current;
+        if (arr0.length === 0) return;
+        const idx0 = arr0.findIndex((x) => x.id === activeEnvRef.current);
+        const step0 = e.shiftKey ? -1 : 1;
+        const next0 = idx0 < 0 ? 0 : (idx0 + step0 + arr0.length) % arr0.length;
+        const env0 = arr0[next0];
+        actionsRef.current.setActiveEnv(env0.id);
+        actionsRef.current.openWorkspace(env0.id);
+        return;
+      }
       if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const isArrow = e.key === "ArrowLeft" || e.key === "ArrowRight";
       if (!/^[0-9]$/.test(e.key) && !isArrow) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       e.preventDefault();
       if (e.key === "0") {
         actionsRef.current.setActiveEnv("");
@@ -1371,7 +1398,7 @@ function WorkspaceTabs() {
         onMouseLeave={interactions.pillLeave}
       >
         {opts.status && <StatusDot state={opts.status} size={ds.sizes.statusDotSize} onDark={opts.active} title={tr(lang, "needsInput")} />}
-        <span style={style.pillLabel}>{opts.label}</span>
+        <span className="tabs-top-pill-label" style={style.pillLabel}>{opts.label}</span>
         {opts.pinned && (
           <span title={tr(lang, "pin")} style={style.pinWrap}>
             {/* Lucide pin (ISC license) */}
@@ -1440,6 +1467,17 @@ function WorkspaceTabs() {
             const state = workspaceState(envThreads);
             const isActive = env.id === activeEnv;
             const envLabel = labelOf(env, envThreads);
+            const envAct = envThreads.reduce(
+              (acc, t) => {
+                acc.workflows += t.activity?.workflows ?? 0;
+                acc.backgroundAgents += t.activity?.backgroundAgents ?? 0;
+                acc.backgroundCommands += t.activity?.backgroundCommands ?? 0;
+                acc.planMode += t.activity?.planMode ?? 0;
+                return acc;
+              },
+              { workflows: 0, backgroundAgents: 0, backgroundCommands: 0, planMode: 0 },
+            );
+            const envActText = activityText(envAct);
             return pill({
               key: env.id,
               active: isActive,
@@ -1449,7 +1487,7 @@ function WorkspaceTabs() {
                 // last session of this workspace
                 openWorkspace(env.id);
               },
-              title: `${envLabel}${env.path ? ` — ${env.path}` : ""}${idx < 9 ? ` (Alt+${idx + 1})` : ""}`,
+              title: `${envLabel}${env.path ? ` — ${env.path}` : ""}${idx < 9 ? ` (Alt+${idx + 1})` : ""}${envActText ? ` · ${envActText}` : ""}`,
               label: labelOf(env, envThreads),
               colorIdx: env.id,
               maxWidth: 190,
@@ -1737,7 +1775,9 @@ function WorkspaceTabs() {
                 {threadMenuItems.map((t, index) => {
                   const isCurrent = t.id === currentThreadId;
                   const isSelected = index === threadSelIdx;
+                  const isUnread = !isCurrent && !!t.isUnread;
                   const modelShort = shortModel(modelCacheRef.current.get(t.id)) || t.providerId || "";
+                  const actText = activityText(t.activity);
                   return (
                     <div
                       key={t.id}
@@ -1766,7 +1806,12 @@ function WorkspaceTabs() {
                         ) : (
                           <span style={{ ...style.threadDot, background: threadDotColor(t.runtimeStatus) }} />
                         )}
-                        <span style={{ ...style.threadCardTitle, ...(isCurrent ? style.threadCardTitleActive : null) }}>
+                        <span
+                          style={{
+                            ...style.threadCardTitle,
+                            ...(isCurrent ? style.threadCardTitleActive : isUnread ? style.threadCardTitleUnread : null),
+                          }}
+                        >
                           {t.title ?? t.titleFallback ?? t.id}
                         </span>
                         <span style={style.threadCardTime}>{shortAgo(t.updatedAt)}</span>
@@ -1774,6 +1819,7 @@ function WorkspaceTabs() {
                       <div style={style.threadCardMeta}>
                         {providerIcon(t.providerId)}
                         <span style={style.threadCardModel}>{modelShort}</span>
+                        {actText && <span style={style.threadCardActivity}>{actText}</span>}
                       </div>
                     </div>
                   );
