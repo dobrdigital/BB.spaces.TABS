@@ -56,7 +56,7 @@ export const ds = {
     pill: 999,
   },
   typography: {
-    family: "inherit",
+    family: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
     sizes: {
       badge: 9,
       tiny: 10,
@@ -168,6 +168,11 @@ export const globalCss = `
      so the sidebar header (project picker / new thread) moves down too */
   transform: translateY(calc(${ds.sizes.barHeight}px + var(--tabs-safe)));
 }
+/* One font everywhere in the plugin UI (loaded from Google Fonts). */
+[data-tabs-bar], [data-tabs-bar] *, [data-tabs-popup], [data-tabs-popup] *,
+.tabs-top-sidebar-badge, .tabs-top-model {
+  font-family: ${ds.typography.family} !important;
+}
 [data-tabs-scroller] { scrollbar-width: none; -ms-overflow-style: none; }
 [data-tabs-scroller]::-webkit-scrollbar { display: none; }
 @keyframes tabsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
@@ -225,6 +230,7 @@ export const globalCss = `
 export const style = {
   errorToast: {
     position: "fixed",
+    fontFamily: ds.typography.family,
     top: 0,
     left: ds.sizes.edgeMargin,
     zIndex: ds.zIndex.bar,
@@ -242,6 +248,7 @@ export const style = {
   } as CSSProperties,
 
   retryButton: {
+    fontFamily: "inherit",
     border: `1px solid ${ds.colors.dangerBorder}`,
     background: ds.colors.transparent,
     color: ds.colors.dangerTextSoft,
@@ -283,11 +290,12 @@ export const style = {
   } as CSSProperties,
 
   pillLabel: {
+    display: "inline-flex",
+    alignItems: "center",
+    height: ds.typography.lineHeights.pill,
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
-    position: "relative",
-    top: 1,
   } as CSSProperties,
 
   pillBadgeSlot: {

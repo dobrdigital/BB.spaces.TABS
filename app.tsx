@@ -201,6 +201,22 @@ function useCurrentThreadId(): string | null {
 }
 
 function ShellShift() {
+  useEffect(() => {
+    if (document.getElementById("tabs-top-jetbrains-mono")) return;
+    const add = (attrs: Record<string, string>) => {
+      const el = document.createElement("link");
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      document.head.appendChild(el);
+      return el;
+    };
+    add({ rel: "preconnect", href: "https://fonts.googleapis.com" });
+    add({ rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" });
+    add({
+      id: "tabs-top-jetbrains-mono",
+      rel: "stylesheet",
+      href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100;400;500;600;700&display=swap",
+    });
+  }, []);
   return <style>{globalCss}</style>;
 }
 
@@ -1401,7 +1417,7 @@ function WorkspaceTabs() {
   return createPortal(
     <>
       <ShellShift />
-      <div style={style.bar} data-colors={colorTick}>
+      <div style={style.bar} data-tabs-bar="" data-colors={colorTick}>
         <div
           ref={scrollerRef}
           data-tabs-scroller=""
