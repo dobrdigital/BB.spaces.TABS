@@ -1377,7 +1377,10 @@ function WorkspaceTabs() {
       setThreadSel(0);
     };
     const onClick = (e: MouseEvent) => {
-      if ((e.target as Element | null)?.closest?.("[data-tabs-popup]")) return;
+      // Ignore clicks inside open popups and on the "+" toggle button itself:
+      // pointerdown outside would otherwise close the menu just before the
+      // button's click handler reopens it.
+      if ((e.target as Element | null)?.closest?.("[data-tabs-popup], [data-tabs-plus]")) return;
       close();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -1390,7 +1393,7 @@ function WorkspaceTabs() {
     };
     // attach async: the same click that opened the popup must not close it
     const attachTimer = setTimeout(() => {
-      document.addEventListener("click", onClick);
+      document.addEventListener("click", onClick, true);
       document.addEventListener("pointerdown", onClick, true);
     }, 0);
     window.addEventListener("keydown", onKey);
@@ -1399,7 +1402,7 @@ function WorkspaceTabs() {
     window.addEventListener("scroll", onScroll, true);
     return () => {
       clearTimeout(attachTimer);
-      document.removeEventListener("click", onClick);
+      document.removeEventListener("click", onClick, true);
       document.removeEventListener("pointerdown", onClick, true);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", close);
@@ -1814,6 +1817,7 @@ function WorkspaceTabs() {
         </button>
         <button
           type="button"
+          data-tabs-plus=""
           onClick={openPlusMenu}
           title={tr(lang, "plusTitle")}
           style={style.iconButton}
