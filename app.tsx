@@ -54,6 +54,8 @@ const T = {
   quickHistory: { en: "Recent", ru: "Недавние" },
   quickWorkspaces: { en: "Workspaces", ru: "Воркспейсы" },
   quickSessions: { en: "Sessions", ru: "Сессии" },
+  quickArchived: { en: "Archived", ru: "Архивные" },
+  quickSearching: { en: "Searching all sessions…", ru: "Поиск по всем сессиям…" },
   quickAllSessions: { en: "All sessions", ru: "Все сессии" },
   quickNoResults: { en: "Nothing found", ru: "Ничего не найдено" },
   quickHint: { en: "↑↓ navigate · Enter open · Esc close", ru: "↑↓ выбор · Enter открыть · Esc закрыть" },
@@ -127,6 +129,33 @@ function renameWidthFor(value: string): number {
   return Math.min(maxW, Math.max(minW, Math.ceil(textW) + 24));
 }
 
+type QuickSearchThread = {
+  id: string;
+  title?: string | null;
+  titleFallback?: string | null;
+  updatedAt?: number;
+  providerId?: string | null;
+  parentThreadId?: string | null;
+  environmentId?: string | null;
+  environmentName?: string | null;
+  environmentPath?: string | null;
+  status?: string | null;
+  runtimeStatus?: string | null;
+  hasPendingInteraction?: boolean;
+  isUnread?: boolean;
+  activity?: SidebarThread["activity"] | null;
+};
+
+type QuickSearchMatch = { text?: string; sourceKind?: string };
+type ServerSearchResult = { thread: QuickSearchThread; matches?: QuickSearchMatch[] };
+type QuickSearchState = {
+  query: string;
+  loading: boolean;
+  failed: boolean;
+  active: ServerSearchResult[];
+  archived: ServerSearchResult[];
+};
+
 type QuickItem = {
   key: string;
   domId: string;
@@ -134,8 +163,11 @@ type QuickItem = {
   envId: string;
   label: string;
   envLabel?: string;
+  updatedAt?: number;
+  snippet?: string;
+  archived?: boolean;
   env?: EnvironmentRow;
-  thread?: SidebarThread;
+  thread?: QuickSearchThread;
 };
 
 type QuickRow = { kind: "header"; label: string } | { kind: "item"; item: QuickItem };
@@ -457,6 +489,13 @@ function WorkspaceTabs() {
     } catch {
       return [];
     }
+  });
+  const [quickSearch, setQuickSearch] = useState<QuickSearchState>({
+    query: "",
+    loading: false,
+    failed: false,
+    active: [],
+    archived: [],
   });
   const [threadQuery, setThreadQuery] = useState("");
   const [threadSel, setThreadSel] = useState(0);
@@ -1682,6 +1721,53 @@ function WorkspaceTabs() {
     document.getElementById(threadSelectedId)?.scrollIntoView({ block: "nearest" });
   }, [threadSelectedId]);
 
+  // Global search goes through the server so it covers EVERY session
+  // (all projects, workspaces, archived threads and message contents),
+  // not only the sidebar rows currently loaded in this window.
+  useEffect(() => {
+    const q = quickQuery.trim();
+    if (!quickOpen || !q) {
+      setQuickSearch((prev) =>
+        prev.query || prev.active.length || prev.archived.length || prev.loading || prev.failed
+          ? { query: "", loading: false, failed: false, active: [], archived: [] }
+          : prev,
+      );
+      return;
+    }
+    let cancelled = false;
+    setQuickSearch({ query: q, loading: true, failed: false, active: [], archived: [] });
+    const timer = window.setTimeout(() => {
+      if (typeof sdk.threads?.search !== "function") {
+        if (!cancelled) setQuickSearch({ query: q, loading: false, failed: true, active: [], archived: [] });
+        return;
+      }
+      void sdk.threads
+        .search({ query: q, limitPerGroup: 50 })
+        .then((res) => {
+          if (cancelled) return;
+          const data = res as unknown as {
+            active?: { results?: ServerSearchResult[] };
+            archived?: { results?: ServerSearchResult[] };
+          };
+          setQuickSearch({
+            query: q,
+            loading: false,
+            failed: false,
+            active: Array.isArray(data?.active?.results) ? data.active.results : [],
+            archived: Array.isArray(data?.archived?.results) ? data.archived.results : [],
+          });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setQuickSearch({ query: q, loading: false, failed: true, active: [], archived: [] });
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [quickOpen, quickQuery, sdk]);
+
   const quickRows = useMemo<QuickRow[]>(() => {
     if (!quickOpen) return [];
     const query = quickQuery.trim().toLowerCase();
@@ -1704,7 +1790,39 @@ function WorkspaceTabs() {
       const envId = envOfThread.get(t.id) ?? "";
       const envLabel = envId ? envLabels.get(envId) ?? "" : "";
       const title = t.title ?? t.titleFallback ?? t.id;
-      return { key: `th:${t.id}`, domId: `tabs-top-quick-th-${t.id}`, kind: "thread", envId, envLabel, label: title, thread: t };
+      return {
+        key: `th:${t.id}`,
+        domId: `tabs-top-quick-th-${t.id}`,
+        kind: "thread",
+        envId,
+        envLabel,
+        label: title,
+        updatedAt: t.updatedAt,
+        thread: t,
+      };
+    };
+    const thItemFromSearch = (result: ServerSearchResult, archived: boolean): QuickItem => {
+      const th = result.thread;
+      const envId = th.environmentId ?? "";
+      const envLabel = th.environmentName || (envId ? envLabels.get(envId) ?? "" : "") || th.environmentPath || "";
+      const title = th.title ?? th.titleFallback ?? th.id;
+      const matches = Array.isArray(result.matches) ? result.matches : [];
+      const msgMatch = matches.find(
+        (m) => typeof m?.text === "string" && m.sourceKind !== "title" && m.sourceKind !== "title_fallback",
+      );
+      const snippet = msgMatch?.text ? msgMatch.text.replace(/\s+/g, " ").trim().slice(0, 180) : undefined;
+      return {
+        key: `th:${th.id}`,
+        domId: `tabs-top-quick-th-${th.id}`,
+        kind: "thread",
+        envId,
+        envLabel,
+        label: title,
+        updatedAt: typeof th.updatedAt === "number" ? th.updatedAt : 0,
+        archived,
+        snippet,
+        thread: { ...th, id: th.id },
+      };
     };
     if (!query) {
       const pinOrder = new Map(pinnedIds.map((id, i) => [id, i]));
@@ -1724,19 +1842,46 @@ function WorkspaceTabs() {
         .slice(0, 30);
       add(tr(lang, "quickAllSessions"), all.map(thItem));
     } else {
+      const rawQuery = quickQuery.trim();
       const ws = list
         .filter((env) => matches(`${labelOf(env, threadsByEnv.get(env.id))} ${env.path ?? ""} ${env.id}`))
         .map(wsItem);
       add(tr(lang, "quickWorkspaces"), ws);
-      const sessions = [...visibleThreads]
+      const localMatches = [...visibleThreads]
         .filter((t) => matches(`${t.title ?? t.titleFallback ?? ""} ${t.id} ${envLabels.get(envOfThread.get(t.id) ?? "") ?? ""}`))
-        .sort((x, y) => y.updatedAt - x.updatedAt)
-        .slice(0, 100)
-        .map(thItem);
-      add(tr(lang, "quickSessions"), sessions);
+        .sort((x, y) => y.updatedAt - x.updatedAt);
+      const server = quickSearch.query === rawQuery ? quickSearch : null;
+      if (server && !server.failed) {
+        const seenActive = new Set<string>();
+        const activeItems: QuickItem[] = [];
+        for (const r of server.active) {
+          const id = r?.thread?.id;
+          if (!id || seenActive.has(id)) continue;
+          seenActive.add(id);
+          activeItems.push(thItemFromSearch(r, false));
+        }
+        // Keep sidebar sessions that the server page did not return.
+        for (const t of localMatches) {
+          if (seenActive.has(t.id)) continue;
+          seenActive.add(t.id);
+          activeItems.push(thItem(t));
+        }
+        add(tr(lang, "quickSessions"), activeItems);
+        const seenArchived = new Set<string>();
+        const archivedItems: QuickItem[] = [];
+        for (const r of server.archived) {
+          const id = r?.thread?.id;
+          if (!id || seenArchived.has(id)) continue;
+          seenArchived.add(id);
+          archivedItems.push(thItemFromSearch(r, true));
+        }
+        add(tr(lang, "quickArchived"), archivedItems);
+      } else {
+        add(tr(lang, "quickSessions"), localMatches.slice(0, 100).map(thItem));
+      }
     }
     return rows;
-  }, [quickOpen, quickQuery, quickHistory, list, visibleThreads, threadById, envOfThread, envLabels, pinnedIds, lang, threadsByEnv]);
+  }, [quickOpen, quickQuery, quickHistory, quickSearch, list, visibleThreads, threadById, envOfThread, envLabels, pinnedIds, lang, threadsByEnv]);
 
   const quickItems = useMemo(
     () => quickRows.filter((r): r is { kind: "item"; item: QuickItem } => r.kind === "item").map((r) => r.item),
@@ -2403,7 +2548,9 @@ function WorkspaceTabs() {
                     const modelShort = shortModel(modelCacheRef.current.get(t.id)) || t.providerId || "";
                     const actText = activityText(t.activity);
                     const hex = item.envId ? pickColor(item.envId, colorMapRef.current) : ds.colors.textMuted;
-                    const title = t.title ?? t.titleFallback ?? t.id;
+                    const title = item.label;
+                    const envLabel = item.envLabel || t.environmentName || "";
+                    const updatedAt = item.updatedAt ?? t.updatedAt;
                     return (
                       <div
                         key={item.key}
@@ -2432,25 +2579,31 @@ function WorkspaceTabs() {
                           >
                             {highlightText(title, quickQuery, style.quickHighlight)}
                           </span>
-                          <span style={style.threadCardTime}>{shortAgo(t.updatedAt)}</span>
+                          <span style={style.threadCardTime}>{updatedAt ? shortAgo(updatedAt) : ""}</span>
                         </div>
                         <div style={style.threadCardMeta}>
-                          {item.envLabel ? (
+                          {envLabel ? (
                             <>
                               <span style={{ ...style.quickWorkspaceDot, width: 7, height: 7, background: hex }} />
-                              <span style={style.threadCardModel}>{item.envLabel}</span>
+                              <span style={style.threadCardModel}>{envLabel}</span>
                             </>
                           ) : null}
                           {providerIcon(t.providerId)}
-                          <span style={style.threadCardModel}>{modelShort}</span>
+                          {modelShort ? <span style={style.threadCardModel}>{modelShort}</span> : null}
+                          {item.archived ? <span style={style.quickArchivedBadge}>{tr(lang, "quickArchived")}</span> : null}
                           {actText && <span style={style.threadCardActivity}>{actText}</span>}
                         </div>
+                        {item.snippet ? (
+                          <div style={style.quickSnippet}>{highlightText(item.snippet, quickQuery, style.quickHighlight)}</div>
+                        ) : null}
                       </div>
                     );
                   })}
                 </div>
               )}
-              <div style={style.quickFooter}>{tr(lang, "quickHint")}</div>
+              <div style={style.quickFooter}>
+                {quickSearch.loading && quickQuery.trim() ? tr(lang, "quickSearching") : tr(lang, "quickHint")}
+              </div>
             </div>
           </>,
           document.body,

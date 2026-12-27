@@ -516,6 +516,28 @@ export const style = {
     padding: 0,
   } as CSSProperties,
 
+  quickSnippet: {
+    marginTop: 2,
+    paddingLeft: ds.typography.sizes.pill,
+    fontSize: ds.typography.sizes.tiny,
+    lineHeight: "14px",
+    color: ds.colors.textMuted,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  } as CSSProperties,
+
+  quickArchivedBadge: {
+    flexShrink: 0,
+    padding: "1px 5px",
+    borderRadius: ds.radii.sm,
+    border: `1px solid ${ds.colors.border}`,
+    fontSize: ds.typography.sizes.badge,
+    lineHeight: ds.typography.lineHeights.badge,
+    color: ds.colors.textMuted,
+    whiteSpace: "nowrap",
+  } as CSSProperties,
+
   quickWorkspaceDot: {
     width: 10,
     height: 10,
