@@ -2322,18 +2322,9 @@ function WorkspaceTabs() {
             setRenaming(null);
             const sc = scrollerRef.current;
             if (!sc) return;
-            const visRight = sc.scrollLeft + sc.clientWidth;
-            const cut: { id: string; left: number }[] = [];
-            const all: { id: string; left: number }[] = [];
-            for (const el of Array.from(sc.querySelectorAll<HTMLElement>("[data-env]"))) {
-              const envId = el.dataset.env;
-              if (!envId) continue;
-              const left = el.offsetLeft;
-              const right = left + el.offsetWidth;
-              all.push({ id: envId, left });
-              if (right > visRight + 2 || left < sc.scrollLeft - 2) cut.push({ id: envId, left });
-            }
-            const ids = (cut.length > 0 ? cut : all).sort((a, b) => a.left - b.left).map((c) => c.id);
+            // The hamburger always lists ALL open workspace tabs (same order as
+            // the strip), not only the ones currently scrolled out of view.
+            const ids = list.map((env) => env.id);
             const strip = (sc.parentElement as HTMLElement).getBoundingClientRect();
             setBurger({ x: Math.max(ds.sizes.edgeMargin, strip.right - ds.popup.clampWidths.burger), y: clampPopupY(strip.bottom + ds.popup.gap), ids });
           }}
