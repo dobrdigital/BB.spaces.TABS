@@ -18,6 +18,7 @@ const LAST_THREAD_KEY = "tabs-top.lastThread";
 const MAX_ENVS = 50;
 
 type Lang = "en" | "ru";
+type LangPref = Lang | "auto";
 
 const T = {
   all: { en: "All", ru: "Все" },
@@ -54,6 +55,7 @@ const T = {
   saveFail: { en: "Failed to save tab state", ru: "Не удалось сохранить состояние вкладок" },
   renamePrompt: { en: "New workspace name", ru: "Новое имя воркспейса" },
   langItem: { en: "Русский", ru: "English" },
+  langAuto: { en: "Auto", ru: "Авто" },
 } as const;
 
 const tr = (lang: Lang, key: keyof typeof T, n?: number): string => {
@@ -341,6 +343,7 @@ function WorkspaceTabs() {
   const sdk = useSdk();
   const rpc = useRpc<typeof rpcContract>();
   const [environments, setEnvironments] = useState<EnvironmentRow[] | null>(null);
+  const [langPref, setLangPref] = useState<LangPref>("en");
   const [lang, setLang] = useState<Lang>("en");
   const [stateLoaded, setStateLoaded] = useState(false);
   // Shared tab state (server kv): hidden workspaces + colors are the same in
@@ -421,6 +424,23 @@ function WorkspaceTabs() {
   const langRef = useRef(lang);
   langRef.current = lang;
 
+  // Resolve the language preference ("auto" follows the system/browser UI
+  // language) into the effective two-letter UI language.
+  useEffect(() => {
+    const apply = () => {
+      if (langPref === "auto") {
+        const nav = typeof navigator !== "undefined" ? (navigator.language || "").toLowerCase() : "";
+        setLang(nav.startsWith("ru") ? "ru" : "en");
+      } else {
+        setLang(langPref);
+      }
+    };
+    apply();
+    if (langPref !== "auto") return;
+    window.addEventListener("languagechange", apply);
+    return () => window.removeEventListener("languagechange", apply);
+  }, [langPref]);
+
   // Load shared state once + resync on window focus (other windows may have
   // changed hidden tabs, colors, pins, order or language meanwhile). A stale
   // response never overwrites a newer load or an in-flight local mutation.
@@ -448,7 +468,7 @@ function WorkspaceTabs() {
           colorMapRef.current = { ...state.colors };
           setColorTick((v) => v + 1);
         }
-        if (p.lang === 0) setLang(state.lang);
+        if (p.lang === 0) setLangPref(state.lang);
         setStateLoaded(true);
         refreshEnvsRef.current?.();
       }).catch(() => {
@@ -713,10 +733,18 @@ function WorkspaceTabs() {
   listRef.current = list;
   const actionsRef = useRef({ setActiveEnv, openWorkspace });
   actionsRef.current = { setActiveEnv, openWorkspace };
+  const renameActiveRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const inputTarget = e.target as HTMLElement | null;
       if (inputTarget && (inputTarget.tagName === "INPUT" || inputTarget.tagName === "TEXTAREA" || inputTarget.isContentEditable)) return;
+      if (e.key === "F2") {
+        if (renameActiveRef.current) {
+          e.preventDefault();
+          renameActiveRef.current();
+        }
+        return;
+      }
       // Ctrl+Tab / Ctrl+Shift+Tab cycles workspace tabs (same as Top Tabs /
       // Workspace UI); browsers may reserve it, Electron lets the page see it.
       if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === "Tab") {
@@ -1275,6 +1303,33 @@ function WorkspaceTabs() {
   // Keep fixed popups inside the viewport vertically.
   const clampPopupY = (y: number) => Math.max(ds.sizes.edgeMargin, Math.min(y, window.innerHeight - ds.popup.verticalReserve));
 
+  const startRename = (envId: string, x: number, y: number) => {
+    const env = (environments ?? []).find((e) => e.id === envId);
+    if (!env) return;
+    setRenaming({
+      envId,
+      value: labelOf(env, threadsByEnv.get(envId)),
+      x: Math.max(ds.sizes.edgeMargin, Math.min(x, window.innerWidth - ds.popup.clampWidths.rename)),
+      y: clampPopupY(y),
+    });
+  };
+
+  // F2 renames the active workspace (or the workspace of the open thread when
+  // "All" is selected), anchored to its tab when visible.
+  const f2EnvId = activeEnv || (currentThreadId ? envOfThread.get(currentThreadId) ?? "" : "");
+  renameActiveRef.current =
+    f2EnvId && (environments ?? []).some((e) => e.id === f2EnvId)
+      ? () => {
+          const el = scrollerRef.current?.querySelector<HTMLElement>(`[role="tab"][data-env="${f2EnvId}"]`);
+          const r = el?.getBoundingClientRect();
+          startRename(
+            f2EnvId,
+            r ? r.left : ds.sizes.edgeMargin + 48,
+            r ? r.bottom + ds.popup.gap : ds.sizes.barHeight + ds.popup.gap,
+          );
+        }
+      : null;
+
   const sidebarObserverRef = useRef<MutationObserver | null>(null);
   const sidebarRootRef = useRef<HTMLElement | null>(null);
   const sidebarScheduleRef = useRef<() => void>(() => {});
@@ -1580,6 +1635,7 @@ function WorkspaceTabs() {
     onDragEnd?: () => void;
     onContextMenu?: (e: ReactMouseEvent<HTMLDivElement>) => void;
     onAuxClick?: (e: ReactMouseEvent<HTMLDivElement>) => void;
+    onDoubleClick?: (e: ReactMouseEvent<HTMLDivElement>) => void;
   }) => {
     // Width follows the label, capped; the color is stable per workspace
     // (random from the standard web palette, persisted on the server).
@@ -1605,6 +1661,7 @@ function WorkspaceTabs() {
         onDragEnd={opts.onDragEnd}
         onContextMenu={opts.onContextMenu}
         onAuxClick={opts.onAuxClick}
+        onDoubleClick={opts.onDoubleClick}
         style={{
           ...pillStyle({ active: opts.active, dots: opts.dots, color: hex, maxWidth: opts.maxWidth }),
           ...(opts.dragging ? { opacity: ds.opacity.dragging } : null),
@@ -1753,6 +1810,11 @@ function WorkspaceTabs() {
                   e.preventDefault();
                   closeWorkspace(env.id);
                 }
+              },
+              onDoubleClick: (e) => {
+                e.stopPropagation();
+                const r = e.currentTarget.getBoundingClientRect();
+                startRename(env.id, r.left, r.bottom + ds.popup.gap);
               },
               status: state,
               badge:
@@ -1981,23 +2043,27 @@ function WorkspaceTabs() {
               overflowY: "auto",
             }}
           >
-            <div
-              onClick={() => {
-                const next: Lang = lang === "en" ? "ru" : "en";
-                setLang(next);
-                pendingRef.current.lang++;
-                void rpc.call("setLang", { lang: next })
-                  .catch(() => undefined)
-                  .finally(() => {
-                    pendingRef.current.lang--;
-                  });
-                setBurger(null);
-              }}
-              style={style.menuItemLang}
-              onMouseEnter={interactions.menuItemEnter}
-              onMouseLeave={interactions.menuItemLeave}
-            >
-              🌐 {lang === "en" ? "Русский" : "English"}
+            <div style={style.langRow}>
+              <span>🌐</span>
+              {(["auto", "en", "ru"] as const).map((pref) => (
+                <button
+                  key={pref}
+                  type="button"
+                  style={{ ...style.langBtn, ...(langPref === pref ? style.langBtnActive : null) }}
+                  aria-pressed={langPref === pref}
+                  onClick={() => {
+                    setLangPref(pref);
+                    pendingRef.current.lang++;
+                    void rpc.call("setLang", { lang: pref })
+                      .catch(() => undefined)
+                      .finally(() => {
+                        pendingRef.current.lang--;
+                      });
+                  }}
+                >
+                  {pref === "auto" ? tr(lang, "langAuto") : pref.toUpperCase()}
+                </button>
+              ))}
             </div>
             {burger.ids.map((envId) => {
               const env = list.find((e2) => e2.id === envId);
@@ -2224,8 +2290,7 @@ function WorkspaceTabs() {
             </div>
             <div
               onClick={() => {
-                const env = list.find((e2) => e2.id === menu.envId);
-                if (env) setRenaming({ envId: env.id, value: labelOf(env, threadsByEnv.get(env.id)), x: menu.x, y: menu.y });
+                startRename(menu.envId, menu.x, menu.y);
                 setMenu(null);
               }}
               style={style.menuItem}

@@ -13,7 +13,7 @@ export const rpcContract = defineRpcContract({
       createdIds: z.array(z.string()),
       pinned: z.array(z.string()),
       order: z.array(z.string()),
-      lang: z.enum(["en", "ru"]),
+      lang: z.enum(["auto", "en", "ru"]),
     }),
   },
   setHidden: {
@@ -41,8 +41,8 @@ export const rpcContract = defineRpcContract({
     output: z.object({ order: z.array(z.string()) }),
   },
   setLang: {
-    input: z.object({ lang: z.enum(["en", "ru"]) }),
-    output: z.object({ lang: z.enum(["en", "ru"]) }),
+    input: z.object({ lang: z.enum(["auto", "en", "ru"]) }),
+    output: z.object({ lang: z.enum(["auto", "en", "ru"]) }),
   },
 });
 
@@ -52,7 +52,7 @@ type TabState = {
   createdIds: string[];
   pinned: string[];
   order: string[];
-  lang: "en" | "ru";
+  lang: "auto" | "en" | "ru";
 };
 
 export default function createPlugin(bb: BbPluginApi) {
@@ -77,7 +77,7 @@ export default function createPlugin(bb: BbPluginApi) {
       createdIds: [...new Set((parsed.createdIds ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
       pinned: [...new Set((parsed.pinned ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
       order: [...new Set((parsed.order ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
-      lang: parsed.lang === "ru" ? "ru" : "en",
+      lang: parsed.lang === "ru" ? "ru" : parsed.lang === "auto" ? "auto" : "en",
     };
   };
 

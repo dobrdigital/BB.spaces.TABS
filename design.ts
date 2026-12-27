@@ -84,25 +84,25 @@ export const ds = {
     activeBg: "#000000",
     activeText: "#ffffff",
     pillText: "#16161a",
-    pillTextMuted: "#c9c9cf",
-    neutralPill: "rgba(255,255,255,0.08)",
+    pillTextMuted: "var(--popover-foreground, #c9c9cf)",
+    neutralPill: "var(--accent, rgba(255,255,255,0.08))",
     barBg: "var(--surface-recessed-solid, rgba(20,20,24,0.98))",
     barBorder: "#000000",
-    divider: "rgba(255,255,255,0.14)",
-    dividerSoft: "rgba(255,255,255,0.10)",
-    restoreBorder: "rgba(255,255,255,0.18)",
-    textMuted: "#8e8e93",
-    textIcon: "#9a9aa2",
-    textIconHover: "#e4e4e7",
-    textMenu: "#e4e4e7",
-    textInput: "#f4f4f5",
-    textCurrentThread: "#ffffff",
-    surface: "#1c1c20",
-    surfaceDeep: "#101013",
-    border: "rgba(255,255,255,0.12)",
-    borderStrong: "rgba(255,255,255,0.14)",
-    borderInput: "rgba(255,255,255,0.2)",
-    hover: "rgba(255,255,255,0.08)",
+    divider: "var(--border-seam, rgba(255,255,255,0.14))",
+    dividerSoft: "var(--border-seam, rgba(255,255,255,0.10))",
+    restoreBorder: "var(--border, rgba(255,255,255,0.18))",
+    textMuted: "var(--subtle-foreground, #8e8e93)",
+    textIcon: "var(--subtle-foreground, #9a9aa2)",
+    textIconHover: "var(--popover-foreground, #e4e4e7)",
+    textMenu: "var(--popover-foreground, #e4e4e7)",
+    textInput: "var(--popover-foreground, #f4f4f5)",
+    textCurrentThread: "var(--popover-foreground, #ffffff)",
+    surface: "var(--popover, #1c1c20)",
+    surfaceDeep: "var(--surface-recessed-solid, #101013)",
+    border: "var(--border, rgba(255,255,255,0.12))",
+    borderStrong: "var(--border, rgba(255,255,255,0.14))",
+    borderInput: "var(--border, rgba(255,255,255,0.2))",
+    hover: "var(--accent, rgba(255,255,255,0.08))",
     dangerText: "#f87171",
     dangerTextSoft: "#fca5a5",
     dangerHover: "rgba(248,113,113,0.12)",
@@ -177,6 +177,16 @@ export const globalCss = `
 [data-tabs-scroller] { scrollbar-width: none; -ms-overflow-style: none; }
 [data-tabs-scroller]::-webkit-scrollbar { display: none; }
 @keyframes tabsPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+/* Reduced motion: drop hover/UI transitions; keep the green working pulse
+   (explicitly requested as an important live status signal). */
+@media (prefers-reduced-motion: reduce) {
+  [data-tabs-bar], [data-tabs-bar] *, [data-tabs-popup], [data-tabs-popup] *,
+  .tabs-top-sidebar-badge, .tabs-top-model {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+}
 /* Compact strip on narrow windows (mobile APK / small web widths): inactive
    tabs collapse to status dot + count, the active tab keeps its label. */
 @media (max-width: 640px) {
@@ -523,6 +533,36 @@ export const style = {
     color: ds.colors.dangerText,
     cursor: "pointer",
     whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  langRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 2,
+    padding: "4px 10px 7px",
+    borderRadius: ds.radii.sm,
+    fontSize: ds.typography.sizes.tiny,
+    color: ds.colors.textMuted,
+    borderBottom: `1px solid ${ds.colors.dividerSoft}`,
+    marginBottom: 3,
+  } as CSSProperties,
+
+  langBtn: {
+    border: "none",
+    background: "transparent",
+    color: ds.colors.textMuted,
+    fontFamily: "inherit",
+    fontSize: ds.typography.sizes.tiny,
+    lineHeight: "16px",
+    padding: "2px 7px",
+    borderRadius: ds.radii.sm,
+    cursor: "pointer",
+  } as CSSProperties,
+
+  langBtnActive: {
+    background: ds.colors.hover,
+    color: ds.colors.textMenu,
+    fontWeight: ds.typography.weights.semibold,
   } as CSSProperties,
 
   menuItemLang: {
