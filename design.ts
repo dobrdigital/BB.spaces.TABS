@@ -130,6 +130,7 @@ export const ds = {
   },
   zIndex: {
     bar: 2147483000,
+    backdrop: 2147483001,
     popup: 2147483002,
   },
   opacity: {
@@ -456,6 +457,67 @@ export const style = {
     gridTemplateColumns: `repeat(${ds.sizes.paletteColumns}, ${ds.sizes.swatchSize}px)`,
     gap: ds.gaps.bar,
     padding: ds.gaps.sm,
+  } as CSSProperties,
+
+  quickBackdrop: {
+    position: "fixed",
+    inset: 0,
+    zIndex: ds.zIndex.backdrop,
+    background: "rgba(0,0,0,0.38)",
+  } as CSSProperties,
+
+  quickPopup: {
+    position: "fixed",
+    zIndex: ds.zIndex.popup,
+    left: "50%",
+    top: 54,
+    transform: "translateX(-50%)",
+    width: "min(560px, calc(100vw - 24px))",
+    maxHeight: "min(66vh, calc(100dvh - 72px))",
+    display: "flex",
+    flexDirection: "column",
+    boxSizing: "border-box",
+    padding: ds.gaps.menu,
+  } as CSSProperties,
+
+  quickList: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 2,
+    marginTop: 4,
+    overflowY: "auto",
+    minHeight: 0,
+    flex: "1 1 auto",
+  } as CSSProperties,
+
+  quickSection: {
+    padding: "6px 8px 2px",
+    fontSize: ds.typography.sizes.tiny,
+    color: ds.colors.textMuted,
+    whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  quickFooter: {
+    padding: "6px 8px 0",
+    marginTop: 4,
+    borderTop: `1px solid ${ds.colors.dividerSoft}`,
+    fontSize: ds.typography.sizes.tiny,
+    color: ds.colors.textMuted,
+    whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  quickHighlight: {
+    background: "var(--accent, rgba(250,204,21,0.25))",
+    color: "inherit",
+    borderRadius: 2,
+    padding: 0,
+  } as CSSProperties,
+
+  quickWorkspaceDot: {
+    width: 10,
+    height: 10,
+    borderRadius: ds.radii.pill,
+    flexShrink: 0,
   } as CSSProperties,
 
   paletteEmpty: {

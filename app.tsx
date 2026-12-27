@@ -9,12 +9,13 @@
 // UI language: English default, Russian switchable (burger menu).
 import { definePluginApp, experimental_showErrorToast, experimental_useProviders, experimental_useSidebarThreads, useBbNavigate, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
-import { Component, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ds, dropLineShadow, globalCss, interactions, menuItemStyle, palette, pendingBadge, pillStyle, statusDotBase, statusDotInner, style, swatchStyle, threadDotColor } from "./design";
 
 const STORAGE_KEY = "tabs-top.activeEnv";
 const LAST_THREAD_KEY = "tabs-top.lastThread";
+const QUICK_HISTORY_KEY = "tabs-top.quickHistory";
 const MAX_ENVS = 50;
 
 type Lang = "en" | "ru";
@@ -47,6 +48,15 @@ const T = {
   loading: { en: "Loading…", ru: "Загрузка…" },
   noProjects: { en: "No projects", ru: "Нет проектов" },
   loadProjectsFail: { en: "Failed to load projects", ru: "Не удалось загрузить проекты" },
+  quickSwitcher: { en: "Quick switcher", ru: "Быстрый переход" },
+  quickSearch: { en: "Search sessions and workspaces…", ru: "Поиск по сессиям и воркспейсам…" },
+  quickPinned: { en: "Pinned workspaces", ru: "Закреплённые воркспейсы" },
+  quickHistory: { en: "Recent", ru: "Недавние" },
+  quickWorkspaces: { en: "Workspaces", ru: "Воркспейсы" },
+  quickSessions: { en: "Sessions", ru: "Сессии" },
+  quickAllSessions: { en: "All sessions", ru: "Все сессии" },
+  quickNoResults: { en: "Nothing found", ru: "Ничего не найдено" },
+  quickHint: { en: "↑↓ navigate · Enter open · Esc close", ru: "↑↓ выбор · Enter открыть · Esc закрыть" },
   chevronTitle: { en: "Workspace threads", ru: "Треды этого воркспейса" },
   restore: { en: "Restore closed", ru: "Вернуть закрытые" },
   newThreadIn: { en: "New thread in this workspace", ru: "Новый тред в этом воркспейсе" },
@@ -115,6 +125,52 @@ function renameWidthFor(value: string): number {
     // fall back to the character estimate above
   }
   return Math.min(maxW, Math.max(minW, Math.ceil(textW) + 24));
+}
+
+type QuickItem = {
+  key: string;
+  domId: string;
+  kind: "workspace" | "thread";
+  envId: string;
+  label: string;
+  envLabel?: string;
+  env?: EnvironmentRow;
+  thread?: SidebarThread;
+};
+
+type QuickRow = { kind: "header"; label: string } | { kind: "item"; item: QuickItem };
+
+// Highlight every query token occurrence inside a result title.
+function highlightText(text: string, query: string, highlightStyle: CSSProperties): ReactNode {
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0 || !text) return text;
+  const lower = text.toLowerCase();
+  const parts: ReactNode[] = [];
+  let pos = 0;
+  let key = 0;
+  while (pos < text.length) {
+    let best = -1;
+    let bestLen = 0;
+    for (const tok of tokens) {
+      const idx = lower.indexOf(tok, pos);
+      if (idx >= 0 && (best < 0 || idx < best || (idx === best && tok.length > bestLen))) {
+        best = idx;
+        bestLen = tok.length;
+      }
+    }
+    if (best < 0) {
+      parts.push(text.slice(pos));
+      break;
+    }
+    if (best > pos) parts.push(text.slice(pos, best));
+    parts.push(
+      <span key={key++} style={highlightStyle}>
+        {text.slice(best, best + bestLen)}
+      </span>,
+    );
+    pos = best + bestLen;
+  }
+  return parts.length > 0 ? parts : text;
 }
 
 type ColorMap = Record<string, string>;
@@ -406,6 +462,18 @@ function WorkspaceTabs() {
     projects: { id: string; name: string }[];
     loading: boolean;
   } | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState("");
+  const [quickSel, setQuickSel] = useState(0);
+  const [quickHistory, setQuickHistory] = useState<string[]>(() => {
+    try {
+      const raw = window.sessionStorage.getItem(QUICK_HISTORY_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string").slice(0, 30) : [];
+    } catch {
+      return [];
+    }
+  });
   const [threadQuery, setThreadQuery] = useState("");
   const [threadSel, setThreadSel] = useState(0);
   const [, setClockTick] = useState(0);
@@ -675,6 +743,21 @@ function WorkspaceTabs() {
     });
   }, [currentThreadId, envOfThread, threadById]);
 
+  // Per-window session visit history for the quick switcher.
+  useEffect(() => {
+    if (!currentThreadId) return;
+    setQuickHistory((prev) => {
+      if (prev[0] === currentThreadId) return prev;
+      const next = [currentThreadId, ...prev.filter((id) => id !== currentThreadId)].slice(0, 30);
+      try {
+        window.sessionStorage.setItem(QUICK_HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // session-only
+      }
+      return next;
+    });
+  }, [currentThreadId]);
+
   // Opening a thread from a link, notification, search or history switches the
   // active tab to that thread's workspace (unless "All" is selected).
   useEffect(() => {
@@ -734,8 +817,29 @@ function WorkspaceTabs() {
   const actionsRef = useRef({ setActiveEnv, openWorkspace });
   actionsRef.current = { setActiveEnv, openWorkspace };
   const renameActiveRef = useRef<(() => void) | null>(null);
+  const quickOpenRef = useRef(false);
+  quickOpenRef.current = quickOpen;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        if (quickOpenRef.current) {
+          setQuickOpen(false);
+          setQuickQuery("");
+          setQuickSel(0);
+          return;
+        }
+        setMenu(null);
+        setBurger(null);
+        setThreadMenu(null);
+        setRenaming(null);
+        setPaletteFor(null);
+        setPlusMenu(null);
+        setQuickQuery("");
+        setQuickSel(0);
+        setQuickOpen(true);
+        return;
+      }
       const inputTarget = e.target as HTMLElement | null;
       if (inputTarget && (inputTarget.tagName === "INPUT" || inputTarget.tagName === "TEXTAREA" || inputTarget.isContentEditable)) return;
       if (e.key === "F2") {
@@ -924,6 +1028,18 @@ function WorkspaceTabs() {
       .finally(() => {
         pendingRef.current.colors--;
       });
+  };
+
+  const openQuick = () => {
+    setMenu(null);
+    setBurger(null);
+    setThreadMenu(null);
+    setRenaming(null);
+    setPaletteFor(null);
+    setPlusMenu(null);
+    setQuickQuery("");
+    setQuickSel(0);
+    setQuickOpen(true);
   };
 
   const openPlusMenu = (e: ReactMouseEvent<HTMLButtonElement>) => {
@@ -1418,7 +1534,7 @@ function WorkspaceTabs() {
   }, [activeEnv, envOfThread, envLabels, currentThreadId, colorTick, modelTick, threadById]);
 
   // Close popups on outside click / Escape / scroll of the tab scroller.
-  const anyPopupOpen = !!(menu || burger || threadMenu || renaming || paletteFor || plusMenu);
+  const anyPopupOpen = !!(menu || burger || threadMenu || renaming || paletteFor || plusMenu || quickOpen);
   useEffect(() => {
     if (!anyPopupOpen) return;
     const close = () => {
@@ -1428,6 +1544,9 @@ function WorkspaceTabs() {
       setRenaming(null);
       setPaletteFor(null);
       setPlusMenu(null);
+      setQuickOpen(false);
+      setQuickQuery("");
+      setQuickSel(0);
       setThreadQuery("");
       setThreadSel(0);
     };
@@ -1527,12 +1646,94 @@ function WorkspaceTabs() {
     document.getElementById(threadSelectedId)?.scrollIntoView({ block: "nearest" });
   }, [threadSelectedId]);
 
+  const quickRows = useMemo<QuickRow[]>(() => {
+    if (!quickOpen) return [];
+    const query = quickQuery.trim().toLowerCase();
+    const tokens = query.split(/\s+/).filter(Boolean);
+    const matches = (haystack: string) => {
+      const h = haystack.toLowerCase();
+      return tokens.every((tok) => h.includes(tok));
+    };
+    const rows: QuickRow[] = [];
+    const add = (header: string, items: QuickItem[]) => {
+      if (items.length === 0) return;
+      rows.push({ kind: "header", label: header });
+      for (const item of items) rows.push({ kind: "item", item });
+    };
+    const wsItem = (env: EnvironmentRow): QuickItem => {
+      const label = labelOf(env, threadsByEnv.get(env.id));
+      return { key: `ws:${env.id}`, domId: `tabs-top-quick-ws-${env.id}`, kind: "workspace", envId: env.id, label, env };
+    };
+    const thItem = (t: SidebarThread): QuickItem => {
+      const envId = envOfThread.get(t.id) ?? "";
+      const envLabel = envId ? envLabels.get(envId) ?? "" : "";
+      const title = t.title ?? t.titleFallback ?? t.id;
+      return { key: `th:${t.id}`, domId: `tabs-top-quick-th-${t.id}`, kind: "thread", envId, envLabel, label: title, thread: t };
+    };
+    if (!query) {
+      const pinOrder = new Map(pinnedIds.map((id, i) => [id, i]));
+      const pinned = list
+        .filter((env) => pinnedIds.includes(env.id))
+        .sort((x, y) => (pinOrder.get(x.id) ?? 0) - (pinOrder.get(y.id) ?? 0))
+        .map(wsItem);
+      add(tr(lang, "quickPinned"), pinned);
+      const historyThreads = quickHistory
+        .map((id) => threadById.get(id))
+        .filter((t): t is SidebarThread => !!t);
+      add(tr(lang, "quickHistory"), historyThreads.map(thItem));
+      const seen = new Set(historyThreads.map((t) => t.id));
+      const all = [...visibleThreads]
+        .filter((t) => !seen.has(t.id))
+        .sort((x, y) => y.updatedAt - x.updatedAt)
+        .slice(0, 30);
+      add(tr(lang, "quickAllSessions"), all.map(thItem));
+    } else {
+      const ws = list
+        .filter((env) => matches(`${labelOf(env, threadsByEnv.get(env.id))} ${env.path ?? ""} ${env.id}`))
+        .map(wsItem);
+      add(tr(lang, "quickWorkspaces"), ws);
+      const sessions = [...visibleThreads]
+        .filter((t) => matches(`${t.title ?? t.titleFallback ?? ""} ${t.id} ${envLabels.get(envOfThread.get(t.id) ?? "") ?? ""}`))
+        .sort((x, y) => y.updatedAt - x.updatedAt)
+        .slice(0, 100)
+        .map(thItem);
+      add(tr(lang, "quickSessions"), sessions);
+    }
+    return rows;
+  }, [quickOpen, quickQuery, quickHistory, list, visibleThreads, threadById, envOfThread, envLabels, pinnedIds, lang, threadsByEnv]);
+
+  const quickItems = useMemo(
+    () => quickRows.filter((r): r is { kind: "item"; item: QuickItem } => r.kind === "item").map((r) => r.item),
+    [quickRows],
+  );
+  const quickSelIdx = quickItems.length === 0 ? -1 : Math.min(Math.max(quickSel, 0), quickItems.length - 1);
+  const quickSelected = quickSelIdx >= 0 ? quickItems[quickSelIdx] : null;
+  const quickSelectedId = quickSelected?.domId;
+  const quickClose = () => {
+    setQuickOpen(false);
+    setQuickQuery("");
+    setQuickSel(0);
+  };
+  const selectQuickItem = (item: QuickItem) => {
+    quickClose();
+    if (item.kind === "workspace") {
+      setActiveEnv(item.envId);
+      openWorkspace(item.envId);
+    } else if (item.thread) {
+      navigate.toThread(item.thread.id);
+    }
+  };
+  useEffect(() => {
+    if (!quickSelectedId) return;
+    document.getElementById(quickSelectedId)?.scrollIntoView({ block: "nearest" });
+  }, [quickSelectedId]);
+
   // Keep relative timestamps fresh while the session menu is open.
   useEffect(() => {
-    if (!threadMenu) return;
+    if (!threadMenu && !quickOpen) return;
     const timer = window.setInterval(() => setClockTick((v) => v + 1), 60000);
     return () => window.clearInterval(timer);
-  }, [threadMenu]);
+  }, [threadMenu, quickOpen]);
 
   // Keep keyboard focus on a tab after activation: BB's router may move
   // focus into the opened thread a moment later, so retry a few times.
@@ -1847,6 +2048,21 @@ function WorkspaceTabs() {
         <div style={style.divider} />
         <button
           type="button"
+          onClick={openQuick}
+          title={`${tr(lang, "quickSwitcher")} (Ctrl+K)`}
+          aria-label={tr(lang, "quickSwitcher")}
+          style={style.iconButton}
+          onMouseEnter={interactions.iconEnter}
+          onMouseLeave={interactions.iconLeave}
+        >
+          {/* Lucide search (ISC license, lucide-static v1.95.0) */}
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+        </button>
+        <button
+          type="button"
           onClick={() => {
             const sc = scrollerRef.current;
             if (!sc) return;
@@ -1997,6 +2213,167 @@ function WorkspaceTabs() {
               </>
             )}
           </div>,
+          document.body,
+        )}
+      {quickOpen &&
+        createPortal(
+          <>
+            <div style={style.quickBackdrop} onClick={quickClose} />
+            <div
+              data-tabs-popup=""
+              role="dialog"
+              aria-label={tr(lang, "quickSwitcher")}
+              style={{ ...style.popup, ...style.quickPopup }}
+            >
+              <input
+                autoFocus
+                role="combobox"
+                aria-expanded="true"
+                aria-controls="tabs-top-quick-list"
+                aria-autocomplete="list"
+                aria-activedescendant={quickSelectedId}
+                value={quickQuery}
+                onChange={(e) => {
+                  setQuickQuery(e.target.value);
+                  setQuickSel(0);
+                }}
+                placeholder={tr(lang, "quickSearch")}
+                style={style.searchInput}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  const len = quickItems.length;
+                  if (e.key === "Escape") {
+                    quickClose();
+                    return;
+                  }
+                  if (e.key === "ArrowDown" && len > 0) {
+                    e.preventDefault();
+                    setQuickSel((quickSelIdx + 1 + len) % len);
+                    return;
+                  }
+                  if (e.key === "ArrowUp" && len > 0) {
+                    e.preventDefault();
+                    setQuickSel((quickSelIdx - 1 + len) % len);
+                    return;
+                  }
+                  if (e.key === "Home" && len > 0) {
+                    e.preventDefault();
+                    setQuickSel(0);
+                    return;
+                  }
+                  if (e.key === "End" && len > 0) {
+                    e.preventDefault();
+                    setQuickSel(len - 1);
+                    return;
+                  }
+                  if (e.key === "Enter") {
+                    const target = quickItems[quickSelIdx] ?? quickItems[0];
+                    if (target) {
+                      e.preventDefault();
+                      selectQuickItem(target);
+                    }
+                  }
+                }}
+              />
+              {quickItems.length === 0 ? (
+                <div style={style.paletteEmpty}>{tr(lang, "quickNoResults")}</div>
+              ) : (
+                <div role="listbox" id="tabs-top-quick-list" aria-label={tr(lang, "quickSwitcher")} style={style.quickList}>
+                  {quickRows.map((row, rowIndex) => {
+                    if (row.kind === "header") {
+                      return (
+                        <div key={`quick-h-${rowIndex}`} style={style.quickSection}>
+                          {row.label}
+                        </div>
+                      );
+                    }
+                    const item = row.item;
+                    const index = quickItems.findIndex((x) => x.key === item.key);
+                    const isSelected = index === quickSelIdx;
+                    if (item.kind === "workspace") {
+                      const envThreads = threadsByEnv.get(item.envId) ?? [];
+                      const state = workspaceState(envThreads);
+                      const hex = pickColor(item.envId, colorMapRef.current);
+                      return (
+                        <div
+                          key={item.key}
+                          id={item.domId}
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => selectQuickItem(item)}
+                          onMouseEnter={() => setQuickSel(index)}
+                          style={{
+                            ...style.threadCard,
+                            ...(isSelected ? style.threadCardSelected : null),
+                          }}
+                        >
+                          <div style={style.threadCardTop}>
+                            <StatusDot state={state} size={ds.sizes.statusDotSmallSize} title={tr(lang, "needsInput")} />
+                            <span style={{ ...style.quickWorkspaceDot, background: hex }} />
+                            <span style={style.threadCardTitle}>
+                              {highlightText(item.label, quickQuery, style.quickHighlight)}
+                            </span>
+                            <span style={style.threadCardTime}>{envThreads.length}</span>
+                          </div>
+                        </div>
+                      );
+                    }
+                    const t = item.thread!;
+                    const isCurrent = t.id === currentThreadId;
+                    const isUnread = !isCurrent && !!t.isUnread;
+                    const modelShort = shortModel(modelCacheRef.current.get(t.id)) || t.providerId || "";
+                    const actText = activityText(t.activity);
+                    const hex = item.envId ? pickColor(item.envId, colorMapRef.current) : ds.colors.textMuted;
+                    const title = t.title ?? t.titleFallback ?? t.id;
+                    return (
+                      <div
+                        key={item.key}
+                        id={item.domId}
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => selectQuickItem(item)}
+                        onMouseEnter={() => setQuickSel(index)}
+                        style={{
+                          ...style.threadCard,
+                          ...(isCurrent ? style.threadCardActive : null),
+                          ...(isSelected ? style.threadCardSelected : null),
+                        }}
+                      >
+                        <div style={style.threadCardTop}>
+                          {t.hasPendingInteraction ? (
+                            <span style={style.threadPending} title={tr(lang, "needsInput")}>?</span>
+                          ) : (
+                            <span style={{ ...style.threadDot, background: threadDotColor(t.runtimeStatus) }} />
+                          )}
+                          <span
+                            style={{
+                              ...style.threadCardTitle,
+                              ...(isCurrent ? style.threadCardTitleActive : isUnread ? style.threadCardTitleUnread : null),
+                            }}
+                          >
+                            {highlightText(title, quickQuery, style.quickHighlight)}
+                          </span>
+                          <span style={style.threadCardTime}>{shortAgo(t.updatedAt)}</span>
+                        </div>
+                        <div style={style.threadCardMeta}>
+                          {item.envLabel ? (
+                            <>
+                              <span style={{ ...style.quickWorkspaceDot, width: 7, height: 7, background: hex }} />
+                              <span style={style.threadCardModel}>{item.envLabel}</span>
+                            </>
+                          ) : null}
+                          {providerIcon(t.providerId)}
+                          <span style={style.threadCardModel}>{modelShort}</span>
+                          {actText && <span style={style.threadCardActivity}>{actText}</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <div style={style.quickFooter}>{tr(lang, "quickHint")}</div>
+            </div>
+          </>,
           document.body,
         )}
       {renaming &&
