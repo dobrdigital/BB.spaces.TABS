@@ -2135,6 +2135,22 @@ function WorkspaceTabs() {
     <>
       <ShellShift />
       <div style={style.bar} data-tabs-bar="" data-colors={colorTick}>
+        <button
+          type="button"
+          data-tabs-plus=""
+          onClick={openPlusMenu}
+          title={tr(lang, "plusTitle")}
+          style={style.iconButton}
+          onMouseEnter={interactions.iconEnter}
+          onMouseLeave={interactions.iconLeave}
+        >
+          {/* Lucide circle-plus (ISC license, lucide-static v1.95.0) */}
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M8 12h8" />
+            <path d="M12 8v8" />
+          </svg>
+        </button>
         <div
           ref={scrollerRef}
           data-tabs-scroller=""
@@ -2331,22 +2347,6 @@ function WorkspaceTabs() {
             <line x1="4" x2="20" y1="6" y2="6" />
             <line x1="4" x2="20" y1="12" y2="12" />
             <line x1="4" x2="20" y1="18" y2="18" />
-          </svg>
-        </button>
-        <button
-          type="button"
-          data-tabs-plus=""
-          onClick={openPlusMenu}
-          title={tr(lang, "plusTitle")}
-          style={style.iconButton}
-          onMouseEnter={interactions.iconEnter}
-          onMouseLeave={interactions.iconLeave}
-        >
-          {/* Lucide circle-plus (ISC license, lucide-static v1.95.0) */}
-          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="10" />
-            <path d="M8 12h8" />
-            <path d="M12 8v8" />
           </svg>
         </button>
       </div>
