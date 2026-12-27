@@ -1,3 +1,5 @@
+import { jetbrainsMonoCss } from "./font";
+
 // BB.spaces.TABS — design system.
 //
 // Single source of truth for every visual value used by the plugin: colors,
@@ -162,6 +164,7 @@ export const ds = {
 // Global CSS injected once by ShellShift: shifts BB's shell down by the bar,
 // hides the tab strip scrollbar and defines the sidebar badge + pulse.
 export const globalCss = `
+${jetbrainsMonoCss}
 #root {
   --tabs-safe: env(safe-area-inset-top, 0px);
   --bb-shell-height: calc(100dvh - ${ds.sizes.barHeight}px - var(--tabs-safe)) !important;

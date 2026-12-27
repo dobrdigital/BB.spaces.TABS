@@ -14,11 +14,28 @@ export const rpcContract = defineRpcContract({
       pinned: z.array(z.string()),
       order: z.array(z.string()),
       lang: z.enum(["auto", "en", "ru"]),
+      revision: z.number(),
     }),
   },
   setHidden: {
     input: z.object({ ids: z.array(z.string()).max(500) }),
-    output: z.object({ hidden: z.array(z.string()) }),
+    output: z.object({ hidden: z.array(z.string()), revision: z.number() }),
+  },
+  hideWorkspace: {
+    input: z.object({ envId: z.string().min(1).max(128) }),
+    output: z.object({ hidden: z.array(z.string()), revision: z.number() }),
+  },
+  pruneHidden: {
+    input: z.object({ allowed: z.array(z.string()).max(500) }),
+    output: z.object({ hidden: z.array(z.string()), revision: z.number() }),
+  },
+  pruneCreated: {
+    input: z.object({ allowed: z.array(z.string()).max(500) }),
+    output: z.object({ createdIds: z.array(z.string()), revision: z.number() }),
+  },
+  setPinnedOne: {
+    input: z.object({ envId: z.string().min(1).max(128), pinned: z.boolean() }),
+    output: z.object({ pinned: z.array(z.string()), revision: z.number() }),
   },
   setColor: {
     input: z.object({ envId: z.string().min(1).max(128), color: z.string().regex(/^#[0-9a-f]{6}$/i) }),
@@ -35,6 +52,19 @@ export const rpcContract = defineRpcContract({
   setPinned: {
     input: z.object({ ids: z.array(z.string()).max(500) }),
     output: z.object({ pinned: z.array(z.string()) }),
+  },
+  movePinned: {
+    input: z.object({ movedId: z.string(), targetId: z.string(), after: z.boolean() }),
+    output: z.object({ pinned: z.array(z.string()), revision: z.number() }),
+  },
+  moveOrder: {
+    input: z.object({
+      movedId: z.string(),
+      targetId: z.string(),
+      after: z.boolean(),
+      base: z.array(z.string()).max(500),
+    }),
+    output: z.object({ order: z.array(z.string()), revision: z.number() }),
   },
   setOrder: {
     input: z.object({ ids: z.array(z.string()).max(500) }),
@@ -53,6 +83,7 @@ type TabState = {
   pinned: string[];
   order: string[];
   lang: "auto" | "en" | "ru";
+  revision: number;
 };
 
 export default function createPlugin(bb: BbPluginApi) {
@@ -65,7 +96,7 @@ export default function createPlugin(bb: BbPluginApi) {
     // let read errors propagate: overwriting a good state with a default on a
     // transient kv failure would lose all hidden/colors
     const raw = await bb.storage.kv.get<string>(KEY);
-    if (!raw) return { hidden: [], colors: {}, createdIds: [], pinned: [], order: [], lang: "en" };
+    if (!raw) return { hidden: [], colors: {}, createdIds: [], pinned: [], order: [], lang: "en", revision: 0 };
     const parsed = JSON.parse(raw) as Partial<TabState>;
     const asIds = (v: unknown): string[] =>
       Array.isArray(v)
@@ -84,6 +115,7 @@ export default function createPlugin(bb: BbPluginApi) {
       pinned: asIds(parsed.pinned),
       order: asIds(parsed.order),
       lang: parsed.lang === "ru" ? "ru" : parsed.lang === "auto" ? "auto" : "en",
+      revision: typeof parsed.revision === "number" && Number.isFinite(parsed.revision) ? parsed.revision : 0,
     };
   };
 
@@ -92,6 +124,7 @@ export default function createPlugin(bb: BbPluginApi) {
     const run = queue.then(async () => {
       const state = await read();
       const result = await fn(state);
+      state.revision += 1;
       await write(state);
       return result;
     });
@@ -112,7 +145,35 @@ export default function createPlugin(bb: BbPluginApi) {
     async setHidden({ ids }) {
       return mutate((state) => {
         state.hidden = [...new Set(ids)].slice(0, 500);
-        return { hidden: state.hidden };
+        return { hidden: state.hidden, revision: state.revision + 1 };
+      });
+    },
+    async hideWorkspace({ envId }) {
+      return mutate((state) => {
+        if (!state.hidden.includes(envId)) state.hidden = [...state.hidden, envId].slice(0, 500);
+        return { hidden: state.hidden, revision: state.revision + 1 };
+      });
+    },
+    async pruneHidden({ allowed }) {
+      return mutate((state) => {
+        const keep = new Set(allowed);
+        state.hidden = state.hidden.filter((id) => keep.has(id));
+        return { hidden: state.hidden, revision: state.revision + 1 };
+      });
+    },
+    async pruneCreated({ allowed }) {
+      return mutate((state) => {
+        const keep = new Set(allowed);
+        state.createdIds = state.createdIds.filter((id) => keep.has(id));
+        return { createdIds: state.createdIds, revision: state.revision + 1 };
+      });
+    },
+    async setPinnedOne({ envId, pinned }) {
+      return mutate((state) => {
+        const has = state.pinned.includes(envId);
+        if (pinned && !has) state.pinned = [...state.pinned, envId].slice(0, 500);
+        if (!pinned && has) state.pinned = state.pinned.filter((id) => id !== envId);
+        return { pinned: state.pinned, revision: state.revision + 1 };
       });
     },
     async setColor({ envId, color }) {
@@ -151,6 +212,38 @@ export default function createPlugin(bb: BbPluginApi) {
       return mutate((state) => {
         state.order = [...new Set(ids)].slice(0, 500);
         return { order: state.order };
+      });
+    },
+    async movePinned({ movedId, targetId, after }) {
+      return mutate((state) => {
+        if (!state.pinned.includes(movedId) || !state.pinned.includes(targetId) || movedId === targetId) {
+          return { pinned: state.pinned, revision: state.revision + 1 };
+        }
+        const arr = state.pinned.filter((id) => id !== movedId);
+        let idx = arr.indexOf(targetId);
+        if (idx < 0) return { pinned: state.pinned, revision: state.revision + 1 };
+        if (after) idx++;
+        arr.splice(idx, 0, movedId);
+        state.pinned = arr;
+        return { pinned: state.pinned, revision: state.revision + 1 };
+      });
+    },
+    async moveOrder({ movedId, targetId, after, base }) {
+      return mutate((state) => {
+        if (movedId === targetId || !base.includes(movedId) || !base.includes(targetId)) {
+          return { order: state.order, revision: state.revision + 1 };
+        }
+        const arr = base.filter((id) => id !== movedId);
+        let idx = arr.indexOf(targetId);
+        if (idx < 0) return { order: state.order, revision: state.revision + 1 };
+        if (after) idx++;
+        arr.splice(idx, 0, movedId);
+        const next = [
+          ...arr,
+          ...state.order.filter((id) => !arr.includes(id) && !state.pinned.includes(id)),
+        ];
+        state.order = [...new Set(next)].slice(0, 500);
+        return { order: state.order, revision: state.revision + 1 };
       });
     },
   });

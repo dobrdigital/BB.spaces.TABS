@@ -205,6 +205,7 @@ type SidebarThread = {
   parentThreadId?: string | null;
   updatedAt: number;
   isHidden?: boolean;
+  isArchived?: boolean;
   isUnread?: boolean;
   hasPendingInteraction?: boolean;
   activity?: { workflows?: number; backgroundAgents?: number; backgroundCommands?: number; planMode?: number } | null;
@@ -314,27 +315,8 @@ function useCurrentThreadId(): string | null {
 }
 
 function ShellShift() {
-  useEffect(() => {
-    if (document.getElementById("tabs-top-jetbrains-mono")) return;
-    const added: HTMLLinkElement[] = [];
-    const add = (attrs: Record<string, string>) => {
-      const el = document.createElement("link");
-      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
-      document.head.appendChild(el);
-      added.push(el);
-      return el;
-    };
-    add({ rel: "preconnect", href: "https://fonts.googleapis.com" });
-    add({ rel: "preconnect", href: "https://fonts.gstatic.com", crossorigin: "" });
-    add({
-      id: "tabs-top-jetbrains-mono",
-      rel: "stylesheet",
-      href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100;400;500;600;700&display=swap",
-    });
-    return () => {
-      for (const el of added) el.remove();
-    };
-  }, []);
+  // No external font/CDN requests: use locally installed JetBrains Mono if
+  // present, otherwise the bundled system monospace stack (offline/CSP-safe).
   return <style>{globalCss}</style>;
 }
 
@@ -393,7 +375,9 @@ class Boundary extends Component<{ children: ReactNode }, { error: string | null
 }
 
 function WorkspaceTabs() {
-  const { threads, status: threadsStatus } = experimental_useSidebarThreads();
+  const { threads, status: threadsStatus } = experimental_useSidebarThreads({
+    experimental_lifecycles: ["active", "archived"],
+  });
   const providersState = experimental_useProviders();
   const navigate = useBbNavigate();
   const sdk = useSdk();
@@ -483,6 +467,8 @@ function WorkspaceTabs() {
   const creatingRef = useRef(false);
   const reqSeqRef = useRef(0);
   const loadSeqRef = useRef(0);
+  const mutationEpochRef = useRef(0);
+  const lastRevisionRef = useRef(-1);
   const pendingRef = useRef({ hidden: 0, created: 0, pinned: 0, order: 0, colors: 0, lang: 0 });
   const refreshEnvsRef = useRef<() => void>(() => {});
 
@@ -519,9 +505,16 @@ function WorkspaceTabs() {
         retryTimer = undefined;
       }
       const seq = ++loadSeqRef.current;
+      const epoch = mutationEpochRef.current;
       rpc.call("getState", null).then((state) => {
         if (cancelled || seq !== loadSeqRef.current) return;
+        if (typeof state.revision === "number" && state.revision < lastRevisionRef.current) return;
         const p = pendingRef.current;
+        if (epoch !== mutationEpochRef.current || Object.values(p).some((v) => v > 0)) {
+          retryTimer = window.setTimeout(load, 250);
+          return;
+        }
+        if (typeof state.revision === "number") lastRevisionRef.current = state.revision;
         if (p.hidden === 0) setHiddenEnvs(state.hidden);
         if (p.created === 0) setCreatedIds(state.createdIds);
         if (p.pinned === 0) setPinnedIds(Array.isArray(state.pinned) ? state.pinned : []);
@@ -587,26 +580,37 @@ function WorkspaceTabs() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [envIdsKey, createdKey, sdk]);
 
-  // Tabs = workspaces that hold threads, plus ones created via the plugin
-  // that have no thread yet (tracked by createdIds, shared across windows).
-  const visibleThreads = useMemo(
+  // All sidebar rows (active + archived) for filtering/DOM metadata, while
+  // tabs/counters/menus stay on active sessions only.
+  const sidebarThreads = useMemo(
     () => ((threads ?? []) as readonly SidebarThread[]).filter((t) => !t.isHidden),
     [threads],
   );
+  const visibleThreads = useMemo(() => sidebarThreads.filter((t) => !t.isArchived), [sidebarThreads]);
   const threadById = useMemo(() => new Map(visibleThreads.map((t) => [t.id, t])), [visibleThreads]);
+  const sidebarThreadById = useMemo(() => new Map(sidebarThreads.map((t) => [t.id, t])), [sidebarThreads]);
 
   // Subagents live in the sidebar nested under their parent session, so they
   // must be attributed to the workspace their ROOT ancestor is in — even if
   // the child thread's own environment differs (common when the parent moved
   // workspaces after the subagent was spawned).
-  const envOfThread = useMemo(() => {
+  const sidebarEnvOfThread = useMemo(() => {
     const map = new Map<string, string>();
-    for (const t of visibleThreads) {
-      const envId = resolveThreadEnv(t, threadById);
+    for (const t of sidebarThreads) {
+      const envId = resolveThreadEnv(t, sidebarThreadById);
       if (envId) map.set(t.id, envId);
     }
     return map;
-  }, [visibleThreads, threadById]);
+  }, [sidebarThreads, sidebarThreadById]);
+
+  const envOfThread = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const t of visibleThreads) {
+      const envId = sidebarEnvOfThread.get(t.id);
+      if (envId) map.set(t.id, envId);
+    }
+    return map;
+  }, [visibleThreads, sidebarEnvOfThread]);
 
   const threadsByEnv = useMemo(() => {
     const map = new Map<string, SidebarThread[]>();
@@ -653,19 +657,22 @@ function WorkspaceTabs() {
     if (!stateLoaded || environments === null || environments.length === 0) return;
     const ids = new Set((environments ?? []).map((e) => e.id));
     for (const id of threadEnvIds) ids.add(id);
+    const allowed = [...ids];
     const nextHidden = hiddenEnvs.filter((id) => ids.has(id));
     if (nextHidden.length !== hiddenEnvs.length) {
+      mutationEpochRef.current++;
       setHiddenEnvs(nextHidden);
       pendingRef.current.hidden++;
-      void rpc.call("setHidden", { ids: nextHidden })
+      void rpc.call("pruneHidden", { allowed })
         .catch(() => undefined)
         .finally(() => { pendingRef.current.hidden--; });
     }
     const nextCreated = createdIds.filter((id) => ids.has(id));
     if (nextCreated.length !== createdIds.length) {
+      mutationEpochRef.current++;
       setCreatedIds(nextCreated);
       pendingRef.current.created++;
-      void rpc.call("setCreated", { ids: nextCreated })
+      void rpc.call("pruneCreated", { allowed })
         .catch(() => undefined)
         .finally(() => { pendingRef.current.created--; });
     }
@@ -680,8 +687,11 @@ function WorkspaceTabs() {
     if (typeof sdk.threads?.events?.list !== "function") return;
     let dirty = false;
     for (const t of missing) modelsAskedRef.current.set(t.id, t.updatedAt);
-    void Promise.all(
-      missing.map(async (t) => {
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < missing.length) {
+        const t = missing[cursor++];
+        if (!aliveRef.current) return;
         try {
           const rows = await sdk.threads.events.list({
             threadId: t.id,
@@ -698,8 +708,10 @@ function WorkspaceTabs() {
         } catch {
           // no model info for this thread (yet)
         }
-      }),
-    ).then(() => {
+      }
+    };
+    const workers = Array.from({ length: Math.min(4, missing.length) }, () => worker());
+    void Promise.all(workers).then(() => {
       if (dirty && aliveRef.current) setModelTick((v) => v + 1);
     });
   }, [visibleThreads, sdk]);
@@ -752,15 +764,17 @@ function WorkspaceTabs() {
     if (!currentThreadId) return;
     setQuickHistory((prev) => {
       if (prev[0] === currentThreadId) return prev;
-      const next = [currentThreadId, ...prev.filter((id) => id !== currentThreadId)].slice(0, 30);
-      try {
-        window.sessionStorage.setItem(QUICK_HISTORY_KEY, JSON.stringify(next));
-      } catch {
-        // session-only
-      }
-      return next;
+      return [currentThreadId, ...prev.filter((id) => id !== currentThreadId)].slice(0, 30);
     });
   }, [currentThreadId]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(QUICK_HISTORY_KEY, JSON.stringify(quickHistory));
+    } catch {
+      // session-only
+    }
+  }, [quickHistory]);
 
   // Opening a thread from a link, notification, search or history switches the
   // active tab to that thread's workspace (unless "All" is selected).
@@ -846,7 +860,7 @@ function WorkspaceTabs() {
       }
       const inputTarget = e.target as HTMLElement | null;
       if (inputTarget && (inputTarget.tagName === "INPUT" || inputTarget.tagName === "TEXTAREA" || inputTarget.isContentEditable)) return;
-      if (e.key === "F2") {
+      if (e.key === "F2" || e.code === "F2" || e.keyCode === 113) {
         if (renameActiveRef.current) {
           e.preventDefault();
           renameActiveRef.current();
@@ -913,9 +927,10 @@ function WorkspaceTabs() {
   const closeWorkspace = (envId: string) => {
     const prev = hiddenEnvs;
     const next = prev.includes(envId) ? prev : [...prev, envId];
+    mutationEpochRef.current++;
     setHiddenEnvs(next);
     pendingRef.current.hidden++;
-    void rpc.call("setHidden", { ids: next })
+    void rpc.call("hideWorkspace", { envId })
       .catch((error) => {
         if (!aliveRef.current) return;
         setHiddenEnvs(prev);
@@ -930,9 +945,10 @@ function WorkspaceTabs() {
   const togglePin = (envId: string) => {
     const prev = pinnedIds;
     const next = prev.includes(envId) ? prev.filter((x) => x !== envId) : [...prev, envId];
+    mutationEpochRef.current++;
     setPinnedIds(next);
     pendingRef.current.pinned++;
-    void rpc.call("setPinned", { ids: next })
+    void rpc.call("setPinnedOne", { envId, pinned: next.includes(envId) })
       .catch((error) => {
         if (!aliveRef.current) return;
         setPinnedIds(prev);
@@ -957,9 +973,10 @@ function WorkspaceTabs() {
       if (after) idx++;
       arr.splice(idx, 0, draggedId);
       const prev = pinnedIds;
+      mutationEpochRef.current++;
       setPinnedIds(arr);
       pendingRef.current.pinned++;
-      void rpc.call("setPinned", { ids: arr })
+      void rpc.call("movePinned", { movedId: draggedId, targetId, after })
         .catch((error) => {
           if (!aliveRef.current) return;
           setPinnedIds(prev);
@@ -978,9 +995,10 @@ function WorkspaceTabs() {
     arr.splice(idx, 0, draggedId);
     const next = [...arr, ...orderIds.filter((id) => !arr.includes(id) && !pinnedIds.includes(id))];
     const prev = orderIds;
+    mutationEpochRef.current++;
     setOrderIds(next);
     pendingRef.current.order++;
-    void rpc.call("setOrder", { ids: next })
+    void rpc.call("moveOrder", { movedId: draggedId, targetId, after, base })
       .catch((error) => {
         if (!aliveRef.current) return;
         setOrderIds(prev);
@@ -993,6 +1011,7 @@ function WorkspaceTabs() {
 
   const restoreClosed = () => {
     const prev = hiddenEnvs;
+    mutationEpochRef.current++;
     setHiddenEnvs([]);
     pendingRef.current.hidden++;
     void rpc.call("setHidden", { ids: [] })
@@ -1016,11 +1035,15 @@ function WorkspaceTabs() {
       } while (palette.length > 1 && color === current);
     }
     const prevColor = current;
+    mutationEpochRef.current++;
     map[envId] = color;
     unpersistedColors.set(envId, color);
     setColorTick((v) => v + 1);
     pendingRef.current.colors++;
     void rpc.call("setColor", { envId, color })
+      .then(() => {
+        if (unpersistedColors.get(envId) === color) unpersistedColors.delete(envId);
+      })
       .catch((error) => {
         if (!aliveRef.current) return;
         if (prevColor) map[envId] = prevColor;
@@ -1141,6 +1164,7 @@ function WorkspaceTabs() {
           const created = env as EnvironmentRow;
           pickColor(created.id, colorMapRef.current);
           setColorTick((v) => v + 1);
+          mutationEpochRef.current++;
           setCreatedIds((prev) => (prev.includes(created.id) ? prev : [...prev, created.id]));
           const syncCreated = (retries: number) => {
             pendingRef.current.created++;
@@ -1186,8 +1210,8 @@ function WorkspaceTabs() {
 
   // Snapshot for the observer callbacks (they read the freshest values
   // without re-subscribing on every render).
-  const filterDeps = useRef({ activeEnv, envOfThread, envLabels, threadById });
-  filterDeps.current = { activeEnv, envOfThread, envLabels, threadById };
+  const filterDeps = useRef({ activeEnv, envOfThread: sidebarEnvOfThread, envLabels, threadById });
+  filterDeps.current = { activeEnv, envOfThread: sidebarEnvOfThread, envLabels, threadById };
 
   // Sidebar filter: hide rows of other workspaces + their group headers +
   // empty sections. Guarded writes prevent observer feedback loops.
@@ -1207,10 +1231,14 @@ function WorkspaceTabs() {
     if (changed) setColorTick((v) => v + 1);
     const batch = [...unpersistedColors.entries()];
     if (batch.length > 0) {
+      mutationEpochRef.current++;
       unpersistedColors.clear();
       for (const [envId, color] of batch) {
         pendingRef.current.colors++;
         void rpc.call("setColor", { envId, color })
+          .then(() => {
+            if (unpersistedColors.get(envId) === color) unpersistedColors.delete(envId);
+          })
           .catch(() => undefined)
           .finally(() => {
             pendingRef.current.colors--;
@@ -2480,6 +2508,7 @@ function WorkspaceTabs() {
                   style={{ ...style.langBtn, ...(langPref === pref ? style.langBtnActive : null) }}
                   aria-pressed={langPref === pref}
                   onClick={() => {
+                    mutationEpochRef.current++;
                     setLangPref(pref);
                     pendingRef.current.lang++;
                     void rpc.call("setLang", { lang: pref })
