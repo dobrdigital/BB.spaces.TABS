@@ -166,12 +166,15 @@ export const ds = {
 export const globalCss = `
 ${jetbrainsMonoCss}
 #root {
-  --tabs-safe: env(safe-area-inset-top, 0px);
-  --bb-shell-height: calc(100dvh - ${ds.sizes.barHeight}px - var(--tabs-safe)) !important;
-  height: calc(100% - ${ds.sizes.barHeight}px - var(--tabs-safe)) !important;
+  /* BB already handles env(safe-area-inset-top) inside its own layout/header;
+     adding it here too (while the bar itself starts at the safe-area inset)
+     created an extra status-bar-sized gap above the app on Android. Shift the
+     shell by the bar height only; the bar still sits at top: safe-area-inset. */
+  --bb-shell-height: calc(100dvh - ${ds.sizes.barHeight}px) !important;
+  height: calc(100% - ${ds.sizes.barHeight}px) !important;
   /* transform keeps bb's fixed-position sidebar inside the shifted root,
      so the sidebar header (project picker / new thread) moves down too */
-  transform: translateY(calc(${ds.sizes.barHeight}px + var(--tabs-safe)));
+  transform: translateY(${ds.sizes.barHeight}px);
 }
 /* One font everywhere in the plugin UI (loaded from Google Fonts). */
 [data-tabs-bar], [data-tabs-bar] *, [data-tabs-popup], [data-tabs-popup] *,
