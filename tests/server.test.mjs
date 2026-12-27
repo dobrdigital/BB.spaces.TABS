@@ -173,3 +173,19 @@ test("moveOrder does not drop pins from another window", async () => {
   assert.ok(state.pinned.includes("pinned_later"));
   assert.ok(state.order.indexOf("b") < state.order.indexOf("a"));
 });
+
+test("unhideWorkspace restores only one tab and increments revision", async () => {
+  const { handlers } = setup({
+    hidden: ["a", "b"],
+    colors: {},
+    createdIds: [],
+    pinned: [],
+    order: [],
+    lang: "en",
+    revision: 5,
+  });
+  await handlers.unhideWorkspace({ envId: "a" });
+  const state = await handlers.getState();
+  assert.deepEqual(state.hidden, ["b"]);
+  assert.equal(state.revision, 6);
+});

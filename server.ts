@@ -25,6 +25,10 @@ export const rpcContract = defineRpcContract({
     input: z.object({ envId: z.string().min(1).max(128) }),
     output: z.object({ hidden: z.array(z.string()), revision: z.number() }),
   },
+  unhideWorkspace: {
+    input: z.object({ envId: z.string().min(1).max(128) }),
+    output: z.object({ hidden: z.array(z.string()), revision: z.number() }),
+  },
   pruneHidden: {
     input: z.object({ allowed: z.array(z.string()).max(500) }),
     output: z.object({ hidden: z.array(z.string()), revision: z.number() }),
@@ -151,6 +155,12 @@ export default function createPlugin(bb: BbPluginApi) {
     async hideWorkspace({ envId }) {
       return mutate((state) => {
         if (!state.hidden.includes(envId)) state.hidden = [...state.hidden, envId].slice(0, 500);
+        return { hidden: state.hidden, revision: state.revision + 1 };
+      });
+    },
+    async unhideWorkspace({ envId }) {
+      return mutate((state) => {
+        if (state.hidden.includes(envId)) state.hidden = state.hidden.filter((id) => id !== envId);
         return { hidden: state.hidden, revision: state.revision + 1 };
       });
     },

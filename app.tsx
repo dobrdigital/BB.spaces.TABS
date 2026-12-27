@@ -61,6 +61,7 @@ const T = {
   quickHint: { en: "↑↓ navigate · Enter open · Esc close", ru: "↑↓ выбор · Enter открыть · Esc закрыть" },
   chevronTitle: { en: "Workspace threads", ru: "Треды этого воркспейса" },
   restore: { en: "Restore closed", ru: "Вернуть закрытые" },
+  noClosedTabs: { en: "No closed tabs", ru: "Нет закрытых вкладок" },
   newThreadIn: { en: "New thread in this workspace", ru: "Новый тред в этом воркспейсе" },
   createFail: { en: "Failed to create workspace", ru: "Не удалось создать воркспейс" },
   renameFail: { en: "Failed to rename workspace", ru: "Не удалось переименовать воркспейс" },
@@ -468,7 +469,7 @@ function WorkspaceTabs() {
 
   const [menu, setMenu] = useState<{ envId: string; x: number; y: number } | null>(null);
   const [threadMenu, setThreadMenu] = useState<{ envId: string; x: number; y: number } | null>(null);
-  const [burger, setBurger] = useState<{ x: number; y: number; ids: string[] } | null>(null);
+  const [burger, setBurger] = useState<{ x: number; y: number; ids: string[]; view: "main" | "closed" } | null>(null);
   const [renaming, setRenaming] = useState<{ envId: string; value: string; x: number; y: number } | null>(null);
   const [paletteFor, setPaletteFor] = useState<{ envId: string; x: number; y: number } | null>(null);
   const [plusMenu, setPlusMenu] = useState<{
@@ -1048,12 +1049,15 @@ function WorkspaceTabs() {
       });
   };
 
-  const restoreClosed = () => {
+  // Restore ONE closed workspace at a time (atomic server mutation so other
+  // windows' hides are preserved).
+  const restoreOne = (envId: string) => {
+    if (!hiddenEnvs.includes(envId)) return;
     const prev = hiddenEnvs;
     mutationEpochRef.current++;
-    setHiddenEnvs([]);
+    setHiddenEnvs(prev.filter((id) => id !== envId));
     pendingRef.current.hidden++;
-    void rpc.call("setHidden", { ids: [] })
+    void rpc.call("unhideWorkspace", { envId })
       .catch((error) => {
         if (!aliveRef.current) return;
         setHiddenEnvs(prev);
@@ -2326,7 +2330,7 @@ function WorkspaceTabs() {
             // the strip), not only the ones currently scrolled out of view.
             const ids = list.map((env) => env.id);
             const strip = (sc.parentElement as HTMLElement).getBoundingClientRect();
-            setBurger({ x: Math.max(ds.sizes.edgeMargin, strip.right - ds.popup.clampWidths.burger), y: clampPopupY(strip.bottom + ds.popup.gap), ids });
+            setBurger({ x: Math.max(ds.sizes.edgeMargin, strip.right - ds.popup.clampWidths.burger), y: clampPopupY(strip.bottom + ds.popup.gap), ids, view: "main" });
           }}
           title={tr(lang, "burgerTitle")}
           style={style.iconButton}
@@ -2649,67 +2653,105 @@ function WorkspaceTabs() {
               overflowY: "auto",
             }}
           >
-            <div style={style.langRow}>
-              <span>🌐</span>
-              {(["auto", "en", "ru"] as const).map((pref) => (
-                <button
-                  key={pref}
-                  type="button"
-                  style={{ ...style.langBtn, ...(langPref === pref ? style.langBtnActive : null) }}
-                  aria-pressed={langPref === pref}
-                  onClick={() => {
-                    mutationEpochRef.current++;
-                    setLangPref(pref);
-                    pendingRef.current.lang++;
-                    void rpc.call("setLang", { lang: pref })
-                      .catch(() => undefined)
-                      .finally(() => {
-                        pendingRef.current.lang--;
-                      });
-                  }}
-                >
-                  {pref === "auto" ? tr(lang, "langAuto") : pref.toUpperCase()}
-                </button>
-              ))}
-            </div>
-            {hiddenEnvs.length > 0 && (
-              <div
-                onClick={() => {
-                  restoreClosed();
-                  setBurger(null);
-                }}
-                title={`${tr(lang, "restore")} (${hiddenEnvs.length})`}
-                style={style.menuItemLang}
-                onMouseEnter={interactions.menuItemEnter}
-                onMouseLeave={interactions.menuItemLeave}
-              >
-                ⟳ {tr(lang, "restore")} ({hiddenEnvs.length})
-              </div>
-            )}
-            {burger.ids.map((envId) => {
-              const env = list.find((e2) => e2.id === envId);
-              if (!env) return null;
-              const envThreads = threadsByEnv.get(envId) ?? [];
-              const state = workspaceState(envThreads);
-              const hex = pickColor(envId, colorMapRef.current);
-              return (
+            {burger.view === "closed" ? (
+              <>
                 <div
-                  key={envId}
-                  onClick={() => {
-                    setActiveEnv(envId);
-                    openWorkspace(envId);
-                    setBurger(null);
-                  }}
-                  style={style.menuItem}
+                  style={style.menuItemLang}
+                  onClick={() => setBurger((prev) => (prev ? { ...prev, view: "main" } : prev))}
                   onMouseEnter={interactions.menuItemEnter}
                   onMouseLeave={interactions.menuItemLeave}
                 >
-                  <StatusDot state={state} size={ds.sizes.statusDotSmallSize} title={tr(lang, "needsInput")} />
-                  <span style={style.threadTitle}>{labelOf(env, envThreads)}</span>
-                  {envThreads.length > 0 && <span style={style.menuCount}>{envThreads.length}</span>}
+                  ← {tr(lang, "back")}
                 </div>
-              );
-            })}
+                <div style={{ ...style.menuCount, padding: "4px 10px 2px" }}>
+                  ⟳ {tr(lang, "restore")} ({hiddenEnvs.length})
+                </div>
+                {hiddenEnvs.length === 0 ? (
+                  <div style={style.paletteEmpty}>{tr(lang, "noClosedTabs")}</div>
+                ) : (
+                  hiddenEnvs.map((envId) => {
+                    const env = (environments ?? []).find((e2) => e2.id === envId);
+                    const envThreads = threadsByEnv.get(envId) ?? [];
+                    const label = env ? labelOf(env, envThreads) : envId;
+                    const hex = pickColor(envId, colorMapRef.current);
+                    return (
+                      <div
+                        key={envId}
+                        onClick={() => restoreOne(envId)}
+                        title={`${tr(lang, "restore")}: ${label}`}
+                        style={style.menuItem}
+                        onMouseEnter={interactions.menuItemEnter}
+                        onMouseLeave={interactions.menuItemLeave}
+                      >
+                        <span style={{ ...style.quickWorkspaceDot, background: hex }} />
+                        <span style={style.threadTitle}>{label}</span>
+                        {envThreads.length > 0 && <span style={style.menuCount}>{envThreads.length}</span>}
+                      </div>
+                    );
+                  })
+                )}
+              </>
+            ) : (
+              <>
+                <div style={style.langRow}>
+                  <span>🌐</span>
+                  {(["auto", "en", "ru"] as const).map((pref) => (
+                    <button
+                      key={pref}
+                      type="button"
+                      style={{ ...style.langBtn, ...(langPref === pref ? style.langBtnActive : null) }}
+                      aria-pressed={langPref === pref}
+                      onClick={() => {
+                        mutationEpochRef.current++;
+                        setLangPref(pref);
+                        pendingRef.current.lang++;
+                        void rpc.call("setLang", { lang: pref })
+                          .catch(() => undefined)
+                          .finally(() => {
+                            pendingRef.current.lang--;
+                          });
+                      }}
+                    >
+                      {pref === "auto" ? tr(lang, "langAuto") : pref.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+                {hiddenEnvs.length > 0 && (
+                  <div
+                    onClick={() => setBurger((prev) => (prev ? { ...prev, view: "closed" } : prev))}
+                    title={`${tr(lang, "restore")} (${hiddenEnvs.length})`}
+                    style={style.menuItemLang}
+                    onMouseEnter={interactions.menuItemEnter}
+                    onMouseLeave={interactions.menuItemLeave}
+                  >
+                    ⟳ {tr(lang, "restore")} ({hiddenEnvs.length})
+                  </div>
+                )}
+                {burger.ids.map((envId) => {
+                  const env = list.find((e2) => e2.id === envId);
+                  if (!env) return null;
+                  const envThreads = threadsByEnv.get(envId) ?? [];
+                  const state = workspaceState(envThreads);
+                  return (
+                    <div
+                      key={envId}
+                      onClick={() => {
+                        setActiveEnv(envId);
+                        openWorkspace(envId);
+                        setBurger(null);
+                      }}
+                      style={style.menuItem}
+                      onMouseEnter={interactions.menuItemEnter}
+                      onMouseLeave={interactions.menuItemLeave}
+                    >
+                      <StatusDot state={state} size={ds.sizes.statusDotSmallSize} title={tr(lang, "needsInput")} />
+                      <span style={style.threadTitle}>{labelOf(env, envThreads)}</span>
+                      {envThreads.length > 0 && <span style={style.menuCount}>{envThreads.length}</span>}
+                    </div>
+                  );
+                })}
+              </>
+            )}
           </div>,
           document.body,
         )}
