@@ -9,7 +9,7 @@
 // UI language: English default, Russian switchable (burger menu).
 import { definePluginApp, experimental_showErrorToast, experimental_useProviders, experimental_useSidebarThreads, useBbNavigate, useRpc, useSdk } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "./server";
-import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ds, dropLineShadow, globalCss, interactions, menuItemStyle, palette, pendingBadge, pillStyle, statusDotBase, statusDotInner, style, swatchStyle, threadDotColor } from "./design";
 
@@ -504,6 +504,22 @@ function WorkspaceTabs() {
   const [, setClockTick] = useState(0);
   const [dragEnv, setDragEnv] = useState<string | null>(null);
   const [dragTarget, setDragTarget] = useState<{ envId: string; after: boolean } | null>(null);
+  const touchDragRef = useRef<{
+    envId: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    dragging: boolean;
+    timer: number | null;
+    el: HTMLElement;
+  } | null>(null);
+  const touchTargetRef = useRef<{ envId: string; after: boolean } | null>(null);
+  const suppressClickUntilRef = useRef(0);
+  const suppressContextUntilRef = useRef(0);
+  const touchActionsRef = useRef<{
+    pinnedIds: string[];
+    reorderTabs: (draggedId: string, targetId: string, after: boolean) => void;
+  }>({ pinnedIds: [], reorderTabs: () => {} });
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const creatingRef = useRef(false);
   const reqSeqRef = useRef(0);
@@ -1049,6 +1065,139 @@ function WorkspaceTabs() {
         pendingRef.current.order--;
       });
   };
+
+  touchActionsRef.current = { pinnedIds, reorderTabs };
+
+  // Touch/pen drag-reorder: long-press a tab for 380ms, then drag it over
+  // another tab of the same group (HTML5 DnD is not available on mobile).
+  const startTouchDrag = (envId: string, e: ReactPointerEvent<HTMLDivElement>) => {
+    if (touchDragRef.current) return;
+    const el = e.currentTarget;
+    const pointerId = e.pointerId;
+    const record = {
+      envId,
+      pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      dragging: false,
+      timer: null as number | null,
+      el,
+    };
+    record.timer = window.setTimeout(() => {
+      if (touchDragRef.current !== record) return;
+      record.dragging = true;
+      record.timer = null;
+      suppressClickUntilRef.current = Date.now() + 700;
+      suppressContextUntilRef.current = Date.now() + 1500;
+      try {
+        el.setPointerCapture(pointerId);
+      } catch {
+        // synthetic/unsupported capture: global listeners still handle it
+      }
+      try {
+        navigator.vibrate?.(15);
+      } catch {
+        // vibration optional
+      }
+      setDragEnv(envId);
+      touchTargetRef.current = null;
+      setDragTarget(null);
+    }, 380);
+    touchDragRef.current = record;
+  };
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const st = touchDragRef.current;
+      if (!st || e.pointerId !== st.pointerId) return;
+      if (!st.dragging) {
+        if (Math.hypot(e.clientX - st.startX, e.clientY - st.startY) > 10) {
+          if (st.timer !== null) {
+            window.clearTimeout(st.timer);
+            st.timer = null;
+          }
+          touchDragRef.current = null; // let native horizontal scrolling win
+        }
+        return;
+      }
+      e.preventDefault();
+      const sc = scrollerRef.current;
+      if (!sc) return;
+      const sr = sc.getBoundingClientRect();
+      if (e.clientX < sr.left + 26) sc.scrollLeft = Math.max(0, sc.scrollLeft - 10);
+      else if (e.clientX > sr.right - 26) sc.scrollLeft = Math.min(sc.scrollWidth - sc.clientWidth, sc.scrollLeft + 10);
+      const { pinnedIds: pins } = touchActionsRef.current;
+      const stPinned = pins.includes(st.envId);
+      const tabs = Array.from(sc.querySelectorAll<HTMLElement>('[role="tab"][data-env]'));
+      let target: HTMLElement | null = null;
+      const insideStrip = e.clientY >= sr.top - 28 && e.clientY <= sr.bottom + 28;
+      if (insideStrip) {
+        for (const t of tabs) {
+          const id = t.dataset.env;
+          if (!id || id === st.envId) continue;
+          if (pins.includes(id) !== stPinned) continue;
+          const r = t.getBoundingClientRect();
+          if (e.clientX >= r.left - 4 && e.clientX <= r.right + 4) {
+            target = t;
+            break;
+          }
+        }
+      }
+      if (target) {
+        const id = target.dataset.env!;
+        const r = target.getBoundingClientRect();
+        const after = e.clientX > r.left + r.width / 2;
+        const prev = touchTargetRef.current;
+        if (!prev || prev.envId !== id || prev.after !== after) {
+          touchTargetRef.current = { envId: id, after };
+          setDragTarget({ envId: id, after });
+        }
+      } else if (touchTargetRef.current) {
+        touchTargetRef.current = null;
+        setDragTarget(null);
+      }
+    };
+    const finish = (e: PointerEvent, cancelled: boolean) => {
+      const st = touchDragRef.current;
+      if (!st || e.pointerId !== st.pointerId) return;
+      if (st.timer !== null) {
+        window.clearTimeout(st.timer);
+        st.timer = null;
+      }
+      if (st.dragging) {
+        suppressClickUntilRef.current = Date.now() + 700;
+        suppressContextUntilRef.current = Date.now() + 1500;
+        try {
+          st.el.releasePointerCapture(st.pointerId);
+        } catch {
+          // ignore
+        }
+        const target = touchTargetRef.current;
+        if (!cancelled && target) touchActionsRef.current.reorderTabs(st.envId, target.envId, target.after);
+        setDragEnv(null);
+        setDragTarget(null);
+        touchTargetRef.current = null;
+      }
+      touchDragRef.current = null;
+    };
+    const onUp = (e: PointerEvent) => finish(e, false);
+    const onCancel = (e: PointerEvent) => finish(e, true);
+    const onTouchMove = (e: TouchEvent) => {
+      if (touchDragRef.current?.dragging && e.cancelable) e.preventDefault();
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("touchmove", onTouchMove);
+      const st = touchDragRef.current;
+      if (st?.timer != null) window.clearTimeout(st.timer);
+    };
+  }, []);
 
   // Restore ONE closed workspace at a time (atomic server mutation so other
   // windows' hides are preserved).
@@ -2069,15 +2218,34 @@ function WorkspaceTabs() {
         onMouseDown={(e) => {
           if (e.button === 1) e.preventDefault();
         }}
+        onPointerDown={(e) => {
+          if (!opts.draggable || !opts.colorIdx) return;
+          if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+          if ((e.target as Element | null)?.closest?.("button")) return;
+          startTouchDrag(opts.colorIdx, e);
+        }}
         className={opts.active ? "tabs-top-tab tabs-top-active-tab" : "tabs-top-tab"}
-        onClick={opts.onClick}
+        onClick={(e) => {
+          if (suppressClickUntilRef.current > Date.now()) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          opts.onClick();
+        }}
         title={opts.title}
         draggable={opts.draggable || undefined}
         onDragStart={opts.onDragStart}
         onDragOver={opts.onDragOver}
         onDrop={opts.onDrop}
         onDragEnd={opts.onDragEnd}
-        onContextMenu={opts.onContextMenu}
+        onContextMenu={(e) => {
+          if (suppressContextUntilRef.current > Date.now()) {
+            e.preventDefault();
+            return;
+          }
+          opts.onContextMenu?.(e);
+        }}
         onAuxClick={opts.onAuxClick}
         onDoubleClick={opts.onDoubleClick}
         style={{
@@ -2149,6 +2317,7 @@ function WorkspaceTabs() {
           data-tabs-plus=""
           onClick={openPlusMenu}
           title={tr(lang, "plusTitle")}
+          className="tabs-top-icon-btn"
           style={style.iconButton}
           onMouseEnter={interactions.iconEnter}
           onMouseLeave={interactions.iconLeave}
@@ -2305,6 +2474,7 @@ function WorkspaceTabs() {
           }}
           title={`${tr(lang, "quickSwitcher")} (Ctrl+K)`}
           aria-label={tr(lang, "quickSwitcher")}
+          className="tabs-top-icon-btn"
           style={style.iconButton}
           onMouseEnter={interactions.iconEnter}
           onMouseLeave={interactions.iconLeave}
@@ -2338,6 +2508,7 @@ function WorkspaceTabs() {
             setBurger({ x: Math.max(ds.sizes.edgeMargin, strip.right - ds.popup.clampWidths.burger), y: clampPopupY(strip.bottom + ds.popup.gap), ids, view: "main" });
           }}
           title={tr(lang, "burgerTitle")}
+          className="tabs-top-icon-btn"
           style={style.iconButton}
           onMouseEnter={interactions.iconEnter}
           onMouseLeave={interactions.iconLeave}

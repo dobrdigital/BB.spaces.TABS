@@ -204,6 +204,22 @@ ${jetbrainsMonoCss}
   outline: 2px solid ${ds.colors.focusRing};
   outline-offset: -2px;
 }
+/* Touch/pen hit areas: icon buttons fill the bar (30x38px), tabs get a
+   transparent pseudo-element extending their tap area to the full bar height. */
+@media (pointer: coarse) {
+  .tabs-top-icon-btn { width: 30px !important; height: 38px !important; }
+  .tabs-top-tab { -webkit-touch-callout: none; }
+  .tabs-top-tab > * { position: relative; z-index: 1; }
+  .tabs-top-tab::before {
+    content: "";
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    top: -8px;
+    bottom: -8px;
+    z-index: 0;
+  }
+}
 /* Active tab: rounded top, flat bottom flush with the bar line. */
 .tabs-top-active-tab { border-radius: ${ds.sizes.tabRadius}px ${ds.sizes.tabRadius}px 0 0 !important; }
 /* Sidebar row meta: project monogram hidden, agent icon + short model text. */
