@@ -67,16 +67,22 @@ export default function createPlugin(bb: BbPluginApi) {
     const raw = await bb.storage.kv.get<string>(KEY);
     if (!raw) return { hidden: [], colors: {}, createdIds: [], pinned: [], order: [], lang: "en" };
     const parsed = JSON.parse(raw) as Partial<TabState>;
+    const asIds = (v: unknown): string[] =>
+      Array.isArray(v)
+        ? [...new Set(v.filter((x): x is string => typeof x === "string"))].slice(0, 500)
+        : [];
     const colors: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed.colors ?? {})) {
-      if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) colors[k] = v;
+    if (parsed.colors && typeof parsed.colors === "object" && !Array.isArray(parsed.colors)) {
+      for (const [k, v] of Object.entries(parsed.colors)) {
+        if (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) colors[k] = v;
+      }
     }
     return {
-      hidden: [...new Set((parsed.hidden ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
+      hidden: asIds(parsed.hidden),
       colors,
-      createdIds: [...new Set((parsed.createdIds ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
-      pinned: [...new Set((parsed.pinned ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
-      order: [...new Set((parsed.order ?? []).filter((v): v is string => typeof v === "string"))].slice(0, 500),
+      createdIds: asIds(parsed.createdIds),
+      pinned: asIds(parsed.pinned),
+      order: asIds(parsed.order),
       lang: parsed.lang === "ru" ? "ru" : parsed.lang === "auto" ? "auto" : "en",
     };
   };
@@ -105,7 +111,7 @@ export default function createPlugin(bb: BbPluginApi) {
     },
     async setHidden({ ids }) {
       return mutate((state) => {
-        state.hidden = ids;
+        state.hidden = [...new Set(ids)].slice(0, 500);
         return { hidden: state.hidden };
       });
     },
@@ -117,7 +123,7 @@ export default function createPlugin(bb: BbPluginApi) {
     },
     async setCreated({ ids }) {
       return mutate((state) => {
-        state.createdIds = ids;
+        state.createdIds = [...new Set(ids)].slice(0, 500);
         return { createdIds: state.createdIds };
       });
     },

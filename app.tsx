@@ -489,8 +489,6 @@ function WorkspaceTabs() {
   const currentThreadId = useCurrentThreadId();
   const activeEnvRef = useRef(activeEnv);
   activeEnvRef.current = activeEnv;
-  const langRef = useRef(lang);
-  langRef.current = lang;
 
   // Resolve the language preference ("auto" follows the system/browser UI
   // language) into the effective two-letter UI language.
@@ -658,12 +656,18 @@ function WorkspaceTabs() {
     const nextHidden = hiddenEnvs.filter((id) => ids.has(id));
     if (nextHidden.length !== hiddenEnvs.length) {
       setHiddenEnvs(nextHidden);
-      void rpc.call("setHidden", { ids: nextHidden }).catch(() => undefined);
+      pendingRef.current.hidden++;
+      void rpc.call("setHidden", { ids: nextHidden })
+        .catch(() => undefined)
+        .finally(() => { pendingRef.current.hidden--; });
     }
     const nextCreated = createdIds.filter((id) => ids.has(id));
     if (nextCreated.length !== createdIds.length) {
       setCreatedIds(nextCreated);
-      void rpc.call("setCreated", { ids: nextCreated }).catch(() => undefined);
+      pendingRef.current.created++;
+      void rpc.call("setCreated", { ids: nextCreated })
+        .catch(() => undefined)
+        .finally(() => { pendingRef.current.created--; });
     }
   }, [stateLoaded, environments, hiddenEnvs, createdIds, threadEnvIds, rpc]);
 
@@ -721,8 +725,6 @@ function WorkspaceTabs() {
     if (!list.some((e) => e.id === activeEnv)) setActiveEnv("");
   }, [stateLoaded, environments, threadsStatus, activeEnv, list]);
 
-  const currentThread = visibleThreads.find((t) => t.id === currentThreadId);
-
   // Remember the last ROOT thread opened per workspace (subagents never hijack
   // the tab's default session).
   useEffect(() => {
@@ -733,15 +735,17 @@ function WorkspaceTabs() {
     if (!envId) return;
     setLastThread((prev) => {
       if (prev[envId] === currentThreadId) return prev;
-      const next = { ...prev, [envId]: currentThreadId };
-      try {
-        window.sessionStorage.setItem(LAST_THREAD_KEY, JSON.stringify(next));
-      } catch {
-        // session-only
-      }
-      return next;
+      return { ...prev, [envId]: currentThreadId };
     });
   }, [currentThreadId, envOfThread, threadById]);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(LAST_THREAD_KEY, JSON.stringify(lastThread));
+    } catch {
+      // session-only
+    }
+  }, [lastThread]);
 
   // Per-window session visit history for the quick switcher.
   useEffect(() => {
@@ -851,7 +855,7 @@ function WorkspaceTabs() {
       }
       // Ctrl+Tab / Ctrl+Shift+Tab cycles workspace tabs (same as Top Tabs /
       // Workspace UI); browsers may reserve it, Electron lets the page see it.
-      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === "Tab") {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && (e.code === "Tab" || e.key === "Tab")) {
         e.preventDefault();
         const arr0 = listRef.current;
         if (arr0.length === 0) return;
@@ -1047,6 +1051,12 @@ function WorkspaceTabs() {
       setPlusMenu(null);
       return;
     }
+    setMenu(null);
+    setBurger(null);
+    setThreadMenu(null);
+    setRenaming(null);
+    setPaletteFor(null);
+    setQuickOpen(false);
     const r = e.currentTarget.getBoundingClientRect();
     setPlusMenu({
       x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.plus)),
@@ -1554,7 +1564,7 @@ function WorkspaceTabs() {
       // Ignore clicks inside open popups and on the "+" toggle button itself:
       // pointerdown outside would otherwise close the menu just before the
       // button's click handler reopens it.
-      if ((e.target as Element | null)?.closest?.("[data-tabs-popup], [data-tabs-plus]")) return;
+      if ((e.target as Element | null)?.closest?.("[data-tabs-popup], [data-tabs-plus], [data-tabs-trigger]")) return;
       close();
     };
     const onKey = (e: KeyboardEvent) => {
@@ -1584,8 +1594,6 @@ function WorkspaceTabs() {
     };
   }, [anyPopupOpen]);
 
-  const activeThread = visibleThreads.find((t) => t.id === currentThreadId);
-  const activeThreadEnv = activeThread?.environment?.id ?? null;
   const providerById = useMemo(
     () => new Map(providersState.providers.map((p) => [p.id, p])),
     [providersState.providers],
@@ -1737,6 +1745,11 @@ function WorkspaceTabs() {
 
   // Keep keyboard focus on a tab after activation: BB's router may move
   // focus into the opened thread a moment later, so retry a few times.
+  const keepFocusTimersRef = useRef<number[]>([]);
+  useEffect(() => () => {
+    for (const id of keepFocusTimersRef.current) window.clearTimeout(id);
+    keepFocusTimersRef.current = [];
+  }, []);
   const keepTabFocus = (envId: string | null) => {
     const attempt = () => {
       const sc = document.querySelector<HTMLElement>('[data-tabs-scroller]');
@@ -1747,14 +1760,20 @@ function WorkspaceTabs() {
       if (!el) return;
       const active = document.activeElement as HTMLElement | null;
       if (active === el) return;
-      if (!active || active === document.body || !sc.contains(active)) el.focus({ preventScroll: true });
+      // Only recover focus when it was dropped to the page/body; never steal
+      // it from an input/menu the user has already moved to.
+      if (!active || active === document.body || active === document.documentElement) {
+        el.focus({ preventScroll: true });
+      }
     };
-    for (const ms of [40, 120, 300, 600]) window.setTimeout(attempt, ms);
+    for (const id of keepFocusTimersRef.current) window.clearTimeout(id);
+    keepFocusTimersRef.current = [40, 120, 300, 600].map((ms) => window.setTimeout(attempt, ms));
   };
 
   // WAI-ARIA Tabs keyboard model for the workspace strip (roving tabindex:
   // only the active tab is in the tab sequence, arrows move focus+activate).
   const onTablistKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
     const tabs = Array.from(scrollerRef.current?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []);
     const currentEl = document.activeElement as HTMLElement | null;
     const idx = currentEl ? tabs.indexOf(currentEl) : -1;
@@ -1891,11 +1910,19 @@ function WorkspaceTabs() {
         )}
         {opts.dots && (
           <span
+            data-tabs-trigger=""
             onClick={(e) => {
               e.stopPropagation();
               const r = e.currentTarget.getBoundingClientRect();
               const x = Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.menu));
-              setMenu({ envId: opts.key, x, y: clampPopupY(r.bottom + ds.popup.gap) });
+              const y = clampPopupY(r.bottom + ds.popup.gap);
+              setThreadMenu(null);
+              setBurger(null);
+              setQuickOpen(false);
+              setPlusMenu(null);
+              setPaletteFor(null);
+              setRenaming(null);
+              setMenu((prev) => (prev && prev.envId === opts.key ? null : { envId: opts.key, x, y }));
             }}
             title={tr(lang, "dotsTitle")}
             style={style.pillDots}
@@ -2023,14 +2050,23 @@ function WorkspaceTabs() {
                   <button
                     type="button"
                     tabIndex={-1}
+                    data-tabs-trigger=""
                     title={tr(lang, "chevronTitle")}
                     aria-label={tr(lang, "chevronTitle")}
                     onClick={(e) => {
                       e.stopPropagation();
                       const r = e.currentTarget.getBoundingClientRect();
+                      const x = Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.thread));
+                      const y = clampPopupY(r.bottom + ds.popup.gap);
                       setThreadQuery("");
                       setThreadSel(0);
-                      setThreadMenu({ envId: env.id, x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.thread)), y: clampPopupY(r.bottom + ds.popup.gap) });
+                      setMenu(null);
+                      setBurger(null);
+                      setQuickOpen(false);
+                      setPlusMenu(null);
+                      setPaletteFor(null);
+                      setRenaming(null);
+                      setThreadMenu((prev) => (prev && prev.envId === env.id ? null : { envId: env.id, x, y }));
                     }}
                     style={style.chevronButton}
                   >
@@ -2048,7 +2084,11 @@ function WorkspaceTabs() {
         <div style={style.divider} />
         <button
           type="button"
-          onClick={openQuick}
+          data-tabs-trigger=""
+          onClick={() => {
+            if (quickOpen) quickClose();
+            else openQuick();
+          }}
           title={`${tr(lang, "quickSwitcher")} (Ctrl+K)`}
           aria-label={tr(lang, "quickSwitcher")}
           style={style.iconButton}
@@ -2063,7 +2103,18 @@ function WorkspaceTabs() {
         </button>
         <button
           type="button"
+          data-tabs-trigger=""
           onClick={() => {
+            if (burger) {
+              setBurger(null);
+              return;
+            }
+            setMenu(null);
+            setThreadMenu(null);
+            setQuickOpen(false);
+            setPlusMenu(null);
+            setPaletteFor(null);
+            setRenaming(null);
             const sc = scrollerRef.current;
             if (!sc) return;
             const visRight = sc.scrollLeft + sc.clientWidth;
