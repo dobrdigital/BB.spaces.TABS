@@ -296,12 +296,14 @@ export const style = {
   } as CSSProperties,
 
   pillLabel: {
-    display: "inline-flex",
-    alignItems: "center",
+    display: "block",
     height: ds.typography.lineHeights.pill,
+    lineHeight: ds.typography.lineHeights.pill,
     whiteSpace: "nowrap",
     overflow: "hidden",
     textOverflow: "ellipsis",
+    minWidth: 0,
+    flex: "0 1 auto",
     position: "relative",
     top: "0.5px",
   } as CSSProperties,
@@ -415,6 +417,7 @@ export const style = {
 
   renameInput: {
     width: ds.sizes.renameInputWidth,
+    boxSizing: "border-box",
     fontSize: ds.typography.sizes.input,
     padding: "6px 8px",
     borderRadius: ds.radii.sm,

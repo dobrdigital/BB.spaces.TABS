@@ -86,6 +86,27 @@ function shortAgo(ts: number): string {
   return `${Math.floor(h / 24)}d`;
 }
 
+let renameMeasureCtx: CanvasRenderingContext2D | null = null;
+
+// Size the inline rename field to the tab name (capped to the viewport) so a
+// long name is not clipped on the right while editing.
+function renameWidthFor(value: string): number {
+  const minW = ds.sizes.renameInputWidth;
+  const viewport = typeof window !== "undefined" ? window.innerWidth : 1024;
+  const maxW = Math.max(minW, Math.min(560, viewport - ds.sizes.edgeMargin * 2 - ds.gaps.menu * 2 - 2));
+  let textW = value.length * 8.5;
+  try {
+    if (!renameMeasureCtx) renameMeasureCtx = document.createElement("canvas").getContext("2d");
+    if (renameMeasureCtx) {
+      renameMeasureCtx.font = `${ds.typography.sizes.input}px ${ds.typography.family}`;
+      textW = renameMeasureCtx.measureText(value).width;
+    }
+  } catch {
+    // fall back to the character estimate above
+  }
+  return Math.min(maxW, Math.max(minW, Math.ceil(textW) + 24));
+}
+
 type ColorMap = Record<string, string>;
 
 // Colors assigned locally but not yet persisted to the server kv.
@@ -1753,32 +1774,36 @@ function WorkspaceTabs() {
         )}
       </div>
       {renaming &&
-        createPortal(
-          <div
-            data-tabs-popup=""
-            style={{
-              ...style.renamePopup,
-              left: Math.max(ds.sizes.edgeMargin, Math.min(renaming.x, window.innerWidth - ds.popup.clampWidths.rename)),
-              top: renaming.y,
-            }}
-          >
-            <input
-              autoFocus
-              value={renaming.value}
-              onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if (e.key === "Enter") {
-                  submitRename(renaming.envId, renaming.value);
-                  setRenaming(null);
-                }
-                if (e.key === "Escape") setRenaming(null);
+        (() => {
+          const inputW = renameWidthFor(renaming.value);
+          const popupW = inputW + ds.gaps.menu * 2 + 2;
+          return createPortal(
+            <div
+              data-tabs-popup=""
+              style={{
+                ...style.renamePopup,
+                left: Math.max(ds.sizes.edgeMargin, Math.min(renaming.x, window.innerWidth - popupW - ds.sizes.edgeMargin)),
+                top: renaming.y,
               }}
-              style={style.renameInput}
-            />
-          </div>,
-          document.body,
-        )}
+            >
+              <input
+                autoFocus
+                value={renaming.value}
+                onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === "Enter") {
+                    submitRename(renaming.envId, renaming.value);
+                    setRenaming(null);
+                  }
+                  if (e.key === "Escape") setRenaming(null);
+                }}
+                style={{ ...style.renameInput, width: inputW }}
+              />
+            </div>,
+            document.body,
+          );
+        })()}
       {burger &&
         createPortal(
           <div
