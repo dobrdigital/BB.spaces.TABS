@@ -31,6 +31,7 @@ export const ds = {
     burgerIconSize: 18,
     plusIconSize: 20,
     menuMinWidth: 200,
+    plusMenuWidth: 244,
     burgerMinWidth: 190,
     threadMenuMinWidth: 296,
     renameInputWidth: 200,
@@ -145,7 +146,7 @@ export const ds = {
     maxHeightThread: "60vh",
     gap: 6,
     verticalReserve: 240,
-    clampWidths: { menu: 210, thread: 296, rename: 220, burger: 200 },
+    clampWidths: { menu: 210, thread: 296, rename: 220, burger: 200, plus: 250 },
   },
   pill: {
     paddingDots: "4px 4px 4px 8px",
@@ -464,6 +465,55 @@ export const style = {
     color: ds.colors.textMenu,
     cursor: "pointer",
     whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  plusItem: {
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.menu,
+    padding: "7px 10px",
+    borderRadius: ds.radii.sm,
+    fontSize: ds.typography.sizes.menu,
+    color: ds.colors.textMenu,
+    cursor: "pointer",
+  } as CSSProperties,
+
+  plusItemText: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 1,
+    minWidth: 0,
+  } as CSSProperties,
+
+  plusItemSub: {
+    fontSize: ds.typography.sizes.tiny,
+    color: ds.colors.textMuted,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    maxWidth: ds.sizes.plusMenuWidth - 64,
+  } as CSSProperties,
+
+  plusItemIcon: {
+    width: 18,
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+    fontSize: ds.typography.sizes.status,
+  } as CSSProperties,
+
+  plusItemArrow: {
+    marginLeft: "auto",
+    color: ds.colors.textMuted,
+    fontSize: ds.typography.sizes.tiny,
+    flexShrink: 0,
+  } as CSSProperties,
+
+  plusSeparator: {
+    height: 1,
+    margin: "4px 2px",
+    background: ds.colors.dividerSoft,
   } as CSSProperties,
 
   menuItemDanger: {

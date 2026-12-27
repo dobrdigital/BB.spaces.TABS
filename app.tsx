@@ -37,7 +37,15 @@ const T = {
   newThread: { en: "New thread", ru: "Новый тред" },
   closeWorkspace: { en: "Close workspace", ru: "Закрыть воркспейс" },
   burgerTitle: { en: "All tabs", ru: "Все вкладки" },
-  plusTitle: { en: "Add workspace", ru: "Добавить воркспейс" },
+  plusTitle: { en: "New…", ru: "Создать…" },
+  newChat: { en: "New chat", ru: "Новый чат" },
+  newChatDefault: { en: "Default workspace", ru: "Воркспейс по умолчанию" },
+  chooseProject: { en: "New chat in project…", ru: "Новый чат в проекте…" },
+  projects: { en: "Projects", ru: "Проекты" },
+  back: { en: "Back", ru: "Назад" },
+  loading: { en: "Loading…", ru: "Загрузка…" },
+  noProjects: { en: "No projects", ru: "Нет проектов" },
+  loadProjectsFail: { en: "Failed to load projects", ru: "Не удалось загрузить проекты" },
   chevronTitle: { en: "Workspace threads", ru: "Треды этого воркспейса" },
   restore: { en: "Restore closed", ru: "Вернуть закрытые" },
   newThreadIn: { en: "New thread in this workspace", ru: "Новый тред в этом воркспейсе" },
@@ -388,6 +396,13 @@ function WorkspaceTabs() {
   const [burger, setBurger] = useState<{ x: number; y: number; ids: string[] } | null>(null);
   const [renaming, setRenaming] = useState<{ envId: string; value: string; x: number; y: number } | null>(null);
   const [paletteFor, setPaletteFor] = useState<{ envId: string; x: number; y: number } | null>(null);
+  const [plusMenu, setPlusMenu] = useState<{
+    x: number;
+    y: number;
+    view: "main" | "projects";
+    projects: { id: string; name: string }[];
+    loading: boolean;
+  } | null>(null);
   const [threadQuery, setThreadQuery] = useState("");
   const [threadSel, setThreadSel] = useState(0);
   const [, setClockTick] = useState(0);
@@ -604,6 +619,11 @@ function WorkspaceTabs() {
     for (const env of environments ?? []) map.set(env.id, labelOf(env, threadsByEnv.get(env.id)));
     return map;
   }, [environments, threadsByEnv]);
+
+  // Workspace targeted by the "+" menu: the active tab, or the workspace of
+  // the currently open thread when "All" is selected.
+  const targetEnvId = activeEnv || (currentThreadId ? envOfThread.get(currentThreadId) ?? "" : "");
+  const targetEnvLabel = targetEnvId ? envLabels.get(targetEnvId) ?? "" : "";
 
   // Reset a stored activeEnv that is not in the visible tab list anymore
   // (closed in another window, deleted, or hidden). Wait until threads and
@@ -875,6 +895,50 @@ function WorkspaceTabs() {
       })
       .finally(() => {
         pendingRef.current.colors--;
+      });
+  };
+
+  const openPlusMenu = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    if (plusMenu) {
+      setPlusMenu(null);
+      return;
+    }
+    const r = e.currentTarget.getBoundingClientRect();
+    setPlusMenu({
+      x: Math.max(ds.sizes.edgeMargin, Math.min(r.left, window.innerWidth - ds.popup.clampWidths.plus)),
+      y: clampPopupY(r.bottom + ds.popup.gap),
+      view: "main",
+      projects: [],
+      loading: false,
+    });
+  };
+
+  const openNewChat = (envId: string) => {
+    setPlusMenu(null);
+    if (envId) composeInEnv(envId);
+    else navigate.toCompose({});
+  };
+
+  const openProjectPicker = () => {
+    if (!plusMenu) return;
+    setPlusMenu({ ...plusMenu, view: "projects", loading: true });
+    void sdk.projects
+      .list()
+      .then((rows) => {
+        if (!aliveRef.current) return;
+        const projects = (Array.isArray(rows) ? rows : [])
+          .map((p) => {
+            const row = p as { id?: string; projectId?: string; name?: string | null; path?: string | null };
+            const id = row.id ?? row.projectId ?? "";
+            return { id, name: row.name ?? row.path ?? id };
+          })
+          .filter((p) => p.id);
+        setPlusMenu((prev) => (prev && prev.view === "projects" ? { ...prev, projects, loading: false } : prev));
+      })
+      .catch((error) => {
+        if (!aliveRef.current) return;
+        setPlusMenu((prev) => (prev && prev.view === "projects" ? { ...prev, projects: [], loading: false } : prev));
+        experimental_showErrorToast({ error, fallbackMessage: T.loadProjectsFail[lang] });
       });
   };
 
@@ -1299,7 +1363,7 @@ function WorkspaceTabs() {
   }, [activeEnv, envOfThread, envLabels, currentThreadId, colorTick, modelTick, threadById]);
 
   // Close popups on outside click / Escape / scroll of the tab scroller.
-  const anyPopupOpen = !!(menu || burger || threadMenu || renaming || paletteFor);
+  const anyPopupOpen = !!(menu || burger || threadMenu || renaming || paletteFor || plusMenu);
   useEffect(() => {
     if (!anyPopupOpen) return;
     const close = () => {
@@ -1308,6 +1372,7 @@ function WorkspaceTabs() {
       setThreadMenu(null);
       setRenaming(null);
       setPaletteFor(null);
+      setPlusMenu(null);
       setThreadQuery("");
       setThreadSel(0);
     };
@@ -1749,7 +1814,7 @@ function WorkspaceTabs() {
         </button>
         <button
           type="button"
-          onClick={() => createWorkspace()}
+          onClick={openPlusMenu}
           title={tr(lang, "plusTitle")}
           style={style.iconButton}
           onMouseEnter={interactions.iconEnter}
@@ -1773,6 +1838,101 @@ function WorkspaceTabs() {
           </button>
         )}
       </div>
+      {plusMenu &&
+        createPortal(
+          <div
+            data-tabs-popup=""
+            aria-label={tr(lang, "plusTitle")}
+            style={{
+              ...style.popup,
+              left: plusMenu.x,
+              top: plusMenu.y,
+              minWidth: ds.sizes.plusMenuWidth,
+              width: plusMenu.view === "main" ? ds.sizes.plusMenuWidth : undefined,
+              maxHeight: `calc(100dvh - ${plusMenu.y}px - 8px)`,
+              overflowY: "auto",
+            }}
+          >
+            {plusMenu.view === "main" ? (
+              <>
+                <div
+                  style={style.plusItem}
+                  onMouseEnter={interactions.menuItemEnter}
+                  onMouseLeave={interactions.menuItemLeave}
+                  onClick={() => openNewChat(targetEnvId)}
+                >
+                  <span style={style.plusItemIcon}>✦</span>
+                  <span style={style.plusItemText}>
+                    <span>{tr(lang, "newChat")}</span>
+                    <span style={style.plusItemSub}>{targetEnvLabel || tr(lang, "newChatDefault")}</span>
+                  </span>
+                </div>
+                <div
+                  style={style.plusItem}
+                  onMouseEnter={interactions.menuItemEnter}
+                  onMouseLeave={interactions.menuItemLeave}
+                  onClick={() => {
+                    setPlusMenu(null);
+                    createWorkspace();
+                  }}
+                >
+                  <span style={style.plusItemIcon}>＋</span>
+                  <span style={style.plusItemText}>
+                    <span>{tr(lang, "newWorkspace")}</span>
+                  </span>
+                </div>
+                <div style={style.plusSeparator} />
+                <div
+                  style={style.plusItem}
+                  onMouseEnter={interactions.menuItemEnter}
+                  onMouseLeave={interactions.menuItemLeave}
+                  onClick={openProjectPicker}
+                >
+                  <span style={style.plusItemIcon}>▤</span>
+                  <span style={style.plusItemText}>
+                    <span>{tr(lang, "chooseProject")}</span>
+                  </span>
+                  <span style={style.plusItemArrow}>›</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div
+                  style={style.menuItem}
+                  onClick={() => setPlusMenu((prev) => (prev ? { ...prev, view: "main" } : prev))}
+                  onMouseEnter={interactions.menuItemEnter}
+                  onMouseLeave={interactions.menuItemLeave}
+                >
+                  ← {tr(lang, "back")}
+                </div>
+                <div style={style.plusSeparator} />
+                <div style={{ ...style.menuCount, padding: "4px 10px 2px" }}>{tr(lang, "projects")}</div>
+                {plusMenu.loading ? (
+                  <div style={style.paletteEmpty}>{tr(lang, "loading")}</div>
+                ) : plusMenu.projects.length === 0 ? (
+                  <div style={style.paletteEmpty}>{tr(lang, "noProjects")}</div>
+                ) : (
+                  plusMenu.projects.map((p) => (
+                    <div
+                      key={p.id}
+                      style={{ ...style.menuItem, display: "block", overflow: "hidden", textOverflow: "ellipsis" }}
+                      title={p.name}
+                      onClick={() => {
+                        setPlusMenu(null);
+                        navigate.toCompose({ projectId: p.id });
+                      }}
+                      onMouseEnter={interactions.menuItemEnter}
+                      onMouseLeave={interactions.menuItemLeave}
+                    >
+                      {p.name}
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+          </div>,
+          document.body,
+        )}
       {renaming &&
         (() => {
           const inputW = renameWidthFor(renaming.value);
