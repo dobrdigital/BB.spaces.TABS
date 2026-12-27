@@ -147,7 +147,7 @@ type QuickSearchThread = {
   activity?: SidebarThread["activity"] | null;
 };
 
-type QuickSearchMatch = { text?: string; sourceKind?: string };
+type QuickSearchMatch = { text?: string; sourceKind?: string; sourceSeq?: number | null };
 type ServerSearchResult = { thread: QuickSearchThread; matches?: QuickSearchMatch[] };
 type QuickSearchState = {
   query: string;
@@ -166,6 +166,7 @@ type QuickItem = {
   envLabel?: string;
   updatedAt?: number;
   snippet?: string;
+  messageSeq?: number;
   archived?: boolean;
   env?: EnvironmentRow;
   thread?: QuickSearchThread;
@@ -1831,6 +1832,7 @@ function WorkspaceTabs() {
         (m) => typeof m?.text === "string" && m.sourceKind !== "title" && m.sourceKind !== "title_fallback",
       );
       const snippet = msgMatch?.text ? msgMatch.text.replace(/\s+/g, " ").trim().slice(0, 180) : undefined;
+      const messageSeq = typeof msgMatch?.sourceSeq === "number" ? msgMatch.sourceSeq : undefined;
       return {
         key: `th:${th.id}`,
         domId: `tabs-top-quick-th-${th.id}`,
@@ -1841,6 +1843,7 @@ function WorkspaceTabs() {
         updatedAt: typeof th.updatedAt === "number" ? th.updatedAt : 0,
         archived,
         snippet,
+        messageSeq,
         thread: { ...th, id: th.id },
       };
     };
@@ -1921,7 +1924,9 @@ function WorkspaceTabs() {
       setActiveEnv(item.envId);
       openWorkspace(item.envId);
     } else if (item.thread) {
-      navigate.toThread(item.thread.id);
+      // Open the thread at the matched message (BB scrolls to it and
+      // highlights it) when the search hit came from the conversation.
+      navigate.toThread(item.thread.id, item.messageSeq !== undefined ? { messageSeq: item.messageSeq } : undefined);
     }
   };
   useEffect(() => {
