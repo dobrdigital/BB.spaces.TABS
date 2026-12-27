@@ -2333,16 +2333,6 @@ function WorkspaceTabs() {
             <path d="M12 8v8" />
           </svg>
         </button>
-        {hiddenEnvs.length > 0 && (
-          <button
-            type="button"
-            onClick={restoreClosed}
-            title={`${tr(lang, "restore")} (${hiddenEnvs.length})`}
-            style={style.restoreButton}
-          >
-            ⟳ {hiddenEnvs.length}
-          </button>
-        )}
       </div>
       {plusMenu &&
         createPortal(
@@ -2675,6 +2665,20 @@ function WorkspaceTabs() {
                 </button>
               ))}
             </div>
+            {hiddenEnvs.length > 0 && (
+              <div
+                onClick={() => {
+                  restoreClosed();
+                  setBurger(null);
+                }}
+                title={`${tr(lang, "restore")} (${hiddenEnvs.length})`}
+                style={style.menuItemLang}
+                onMouseEnter={interactions.menuItemEnter}
+                onMouseLeave={interactions.menuItemLeave}
+              >
+                ⟳ {tr(lang, "restore")} ({hiddenEnvs.length})
+              </div>
+            )}
             {burger.ids.map((envId) => {
               const env = list.find((e2) => e2.id === envId);
               if (!env) return null;

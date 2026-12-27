@@ -401,18 +401,6 @@ export const style = {
     flexShrink: 0,
   } as CSSProperties,
 
-  restoreButton: {
-    border: `1px dashed ${ds.colors.restoreBorder}`,
-    background: ds.colors.transparent,
-    color: ds.colors.textMuted,
-    fontSize: ds.typography.sizes.restore,
-    lineHeight: ds.typography.lineHeights.restore,
-    padding: "4px 9px",
-    borderRadius: ds.radii.pill,
-    cursor: "pointer",
-    flexShrink: 0,
-  } as CSSProperties,
-
   popup: {
     position: "fixed",
     zIndex: ds.zIndex.popup,
