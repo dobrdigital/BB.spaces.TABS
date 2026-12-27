@@ -1637,9 +1637,25 @@ function WorkspaceTabs() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
+    // The Android soft keyboard resizes the viewport and may scroll the page
+    // when a popup input gets focus; do not let that close the search/rename
+    // popup the user is typing in.
+    const typingInPopup = () => {
+      const active = document.activeElement as HTMLElement | null;
+      return !!(
+        active &&
+        (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.isContentEditable) &&
+        active.closest("[data-tabs-popup]")
+      );
+    };
+    const onResize = () => {
+      if (typingInPopup()) return;
+      close();
+    };
     const onScroll = (e: Event) => {
       const t = e.target as Element | null;
       if (t?.closest?.("[data-tabs-popup]")) return;
+      if (typingInPopup()) return;
       close();
     };
     // attach async: the same click that opened the popup must not close it
@@ -1648,7 +1664,7 @@ function WorkspaceTabs() {
       document.addEventListener("pointerdown", onClick, true);
     }, 0);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("resize", close);
+    window.addEventListener("resize", onResize);
     // capture catches scrolling of any ancestor (window, sidebar, tab strip)
     window.addEventListener("scroll", onScroll, true);
     return () => {
@@ -1656,7 +1672,7 @@ function WorkspaceTabs() {
       document.removeEventListener("click", onClick, true);
       document.removeEventListener("pointerdown", onClick, true);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("resize", close);
+      window.removeEventListener("resize", onResize);
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [anyPopupOpen]);
