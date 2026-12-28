@@ -59,7 +59,7 @@ const T = {
   quickSearching: { en: "Searching all sessions…", ru: "Поиск по всем сессиям…" },
   quickAllSessions: { en: "All sessions", ru: "Все сессии" },
   quickNoResults: { en: "Nothing found", ru: "Ничего не найдено" },
-  quickHint: { en: "↑↓ navigate · Enter open · Esc close", ru: "↑↓ выбор · Enter открыть · Esc закрыть" },
+  quickHint: { en: "navigate · Enter open · Esc close", ru: "выбор · Enter открыть · Esc закрыть" },
   chevronTitle: { en: "Workspace threads", ru: "Треды этого воркспейса" },
   restore: { en: "Restore closed", ru: "Вернуть закрытые" },
   noClosedTabs: { en: "No closed tabs", ru: "Нет закрытых вкладок" },
@@ -76,6 +76,178 @@ const tr = (lang: Lang, key: keyof typeof T, n?: number): string => {
   const v = T[key][lang] ?? T[key].en;
   return n === undefined ? v : v.replace("$", String(n));
 };
+
+// Inline Lucide icons (ISC license, lucide-static v0.468.0) used in menus and
+// hints; replaces emoji glyphs with crisp themeable vectors.
+type IconName =
+  | "sparkles"
+  | "message-square-plus"
+  | "circle-plus"
+  | "folder-open"
+  | "chevron-right"
+  | "arrow-left"
+  | "rotate-ccw"
+  | "globe"
+  | "dices"
+  | "palette"
+  | "pencil"
+  | "pin"
+  | "pin-off"
+  | "message-square"
+  | "x"
+  | "arrow-up-down";
+
+function Icon({ name, size = 14, strokeWidth = 2 }: { name: IconName; size?: number; strokeWidth?: number }) {
+  let body: ReactNode = null;
+  switch (name) {
+    case "sparkles":
+      body = (
+        <>
+          <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+          <path d="M20 3v4" />
+          <path d="M22 5h-4" />
+          <path d="M4 17v2" />
+          <path d="M5 18H3" />
+        </>
+      );
+      break;
+    case "message-square-plus":
+      body = (
+        <>
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          <path d="M12 7v6" />
+          <path d="M9 10h6" />
+        </>
+      );
+      break;
+    case "circle-plus":
+      body = (
+        <>
+          <circle cx="12" cy="12" r="10" />
+          <path d="M8 12h8" />
+          <path d="M12 8v8" />
+        </>
+      );
+      break;
+    case "folder-open":
+      body = <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />;
+      break;
+    case "chevron-right":
+      body = <path d="m9 18 6-6-6-6" />;
+      break;
+    case "arrow-left":
+      body = (
+        <>
+          <path d="m12 19-7-7 7-7" />
+          <path d="M19 12H5" />
+        </>
+      );
+      break;
+    case "rotate-ccw":
+      body = (
+        <>
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+        </>
+      );
+      break;
+    case "globe":
+      body = (
+        <>
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+          <path d="M2 12h20" />
+        </>
+      );
+      break;
+    case "dices":
+      body = (
+        <>
+          <rect width="12" height="12" x="2" y="10" rx="2" ry="2" />
+          <path d="m17.92 14 3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6" />
+          <path d="M6 18h.01" />
+          <path d="M10 14h.01" />
+          <path d="M15 6h.01" />
+          <path d="M18 9h.01" />
+        </>
+      );
+      break;
+    case "palette":
+      body = (
+        <>
+          <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+          <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+          <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+          <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+          <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" />
+        </>
+      );
+      break;
+    case "pencil":
+      body = (
+        <>
+          <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+          <path d="m15 5 4 4" />
+        </>
+      );
+      break;
+    case "pin":
+      body = (
+        <>
+          <path d="M12 17v5" />
+          <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+        </>
+      );
+      break;
+    case "pin-off":
+      body = (
+        <>
+          <path d="M12 17v5" />
+          <path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89" />
+          <path d="m2 2 20 20" />
+          <path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11" />
+        </>
+      );
+      break;
+    case "message-square":
+      body = <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />;
+      break;
+    case "x":
+      body = (
+        <>
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </>
+      );
+      break;
+    case "arrow-up-down":
+      body = (
+        <>
+          <path d="m21 16-4 4-4-4" />
+          <path d="M17 20V4" />
+          <path d="m3 8 4-4 4 4" />
+          <path d="M7 4v16" />
+        </>
+      );
+      break;
+  }
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {body}
+    </svg>
+  );
+}
 
 
 
@@ -2568,7 +2740,7 @@ function WorkspaceTabs() {
                   onMouseLeave={interactions.menuItemLeave}
                   onClick={() => openNewChat(targetEnvId)}
                 >
-                  <span style={style.plusItemIcon}>✦</span>
+                  <span style={style.plusItemIcon}><Icon name="sparkles" size={15} /></span>
                   <span style={style.plusItemText}>
                     <span>{tr(lang, "newChat")}</span>
                     <span style={style.plusItemSub}>{targetEnvLabel || tr(lang, "newChatDefault")}</span>
@@ -2583,7 +2755,7 @@ function WorkspaceTabs() {
                     createWorkspace();
                   }}
                 >
-                  <span style={style.plusItemIcon}>＋</span>
+                  <span style={style.plusItemIcon}><Icon name="circle-plus" size={16} /></span>
                   <span style={style.plusItemText}>
                     <span>{tr(lang, "newWorkspace")}</span>
                   </span>
@@ -2595,11 +2767,11 @@ function WorkspaceTabs() {
                   onMouseLeave={interactions.menuItemLeave}
                   onClick={openProjectPicker}
                 >
-                  <span style={style.plusItemIcon}>▤</span>
+                  <span style={style.plusItemIcon}><Icon name="folder-open" size={15} /></span>
                   <span style={style.plusItemText}>
                     <span>{tr(lang, "chooseProject")}</span>
                   </span>
-                  <span style={style.plusItemArrow}>›</span>
+                  <span style={style.plusItemArrow}><Icon name="chevron-right" size={12} /></span>
                 </div>
               </>
             ) : (
@@ -2610,7 +2782,7 @@ function WorkspaceTabs() {
                   onMouseEnter={interactions.menuItemEnter}
                   onMouseLeave={interactions.menuItemLeave}
                 >
-                  ← {tr(lang, "back")}
+                  <span style={style.menuIcon}><Icon name="arrow-left" size={14} /></span> {tr(lang, "back")}
                 </div>
                 <div style={style.plusSeparator} />
                 <div style={{ ...style.menuCount, padding: "4px 10px 2px" }}>{tr(lang, "projects")}</div>
@@ -2803,7 +2975,14 @@ function WorkspaceTabs() {
                 </div>
               )}
               <div style={style.quickFooter}>
-                {quickSearch.loading && quickQuery.trim() ? tr(lang, "quickSearching") : tr(lang, "quickHint")}
+                {quickSearch.loading && quickQuery.trim() ? (
+                  tr(lang, "quickSearching")
+                ) : (
+                  <span style={style.quickHintRow}>
+                    <Icon name="arrow-up-down" size={11} />
+                    {tr(lang, "quickHint")}
+                  </span>
+                )}
               </div>
             </div>
           </>,
@@ -2861,10 +3040,10 @@ function WorkspaceTabs() {
                   onMouseEnter={interactions.menuItemEnter}
                   onMouseLeave={interactions.menuItemLeave}
                 >
-                  ← {tr(lang, "back")}
+                  <span style={style.menuIcon}><Icon name="arrow-left" size={14} /></span> {tr(lang, "back")}
                 </div>
-                <div style={{ ...style.menuCount, padding: "4px 10px 2px" }}>
-                  ⟳ {tr(lang, "restore")} ({hiddenEnvs.length})
+                <div style={style.menuHeader}>
+                  <Icon name="rotate-ccw" size={13} /> {tr(lang, "restore")} ({hiddenEnvs.length})
                 </div>
                 {hiddenEnvs.length === 0 ? (
                   <div style={style.paletteEmpty}>{tr(lang, "noClosedTabs")}</div>
@@ -2894,7 +3073,7 @@ function WorkspaceTabs() {
             ) : (
               <>
                 <div style={style.langRow}>
-                  <span>🌐</span>
+                  <Icon name="globe" size={14} />
                   {(["auto", "en", "ru"] as const).map((pref) => (
                     <button
                       key={pref}
@@ -2924,7 +3103,7 @@ function WorkspaceTabs() {
                     onMouseEnter={interactions.menuItemEnter}
                     onMouseLeave={interactions.menuItemLeave}
                   >
-                    ⟳ {tr(lang, "restore")} ({hiddenEnvs.length})
+                    <span style={style.menuIcon}><Icon name="rotate-ccw" size={14} /></span> {tr(lang, "restore")} ({hiddenEnvs.length})
                   </div>
                 )}
                 {burger.ids.map((envId) => {
@@ -3122,7 +3301,7 @@ function WorkspaceTabs() {
               onMouseEnter={interactions.menuItemEnter}
               onMouseLeave={interactions.menuItemLeave}
             >
-              🎲 {tr(lang, "randomColor")}
+              <span style={style.menuIcon}><Icon name="dices" size={14} /></span> {tr(lang, "randomColor")}
             </div>
           </div>,
           document.body,
@@ -3149,7 +3328,7 @@ function WorkspaceTabs() {
               onMouseEnter={interactions.menuItemEnter}
               onMouseLeave={interactions.menuItemLeave}
             >
-              🎨 {tr(lang, "changeColor")}
+              <span style={style.menuIcon}><Icon name="palette" size={14} /></span> {tr(lang, "changeColor")}
             </div>
             <div
               onClick={() => {
@@ -3160,7 +3339,7 @@ function WorkspaceTabs() {
               onMouseEnter={interactions.menuItemEnter}
               onMouseLeave={interactions.menuItemLeave}
             >
-              ✏️ {tr(lang, "rename")}
+              <span style={style.menuIcon}><Icon name="pencil" size={14} /></span> {tr(lang, "rename")}
             </div>
             <div
               onClick={() => {
@@ -3171,7 +3350,7 @@ function WorkspaceTabs() {
               onMouseEnter={interactions.menuItemEnter}
               onMouseLeave={interactions.menuItemLeave}
             >
-              📌 {tr(lang, pinnedIds.includes(menu.envId) ? "unpin" : "pin")}
+              <span style={style.menuIcon}><Icon name={pinnedIds.includes(menu.envId) ? "pin-off" : "pin"} size={14} /></span> {tr(lang, pinnedIds.includes(menu.envId) ? "unpin" : "pin")}
             </div>
             <div
               onClick={() => {
@@ -3182,7 +3361,7 @@ function WorkspaceTabs() {
               onMouseEnter={interactions.menuItemEnter}
               onMouseLeave={interactions.menuItemLeave}
             >
-              ⊕ {tr(lang, "newWorkspace")}
+              <span style={style.menuIcon}><Icon name="circle-plus" size={14} /></span> {tr(lang, "newWorkspace")}
             </div>
             <div
               onClick={() => {
@@ -3193,7 +3372,7 @@ function WorkspaceTabs() {
               onMouseEnter={interactions.menuItemEnter}
               onMouseLeave={interactions.menuItemLeave}
             >
-              🧵 {tr(lang, "newThread")}
+              <span style={style.menuIcon}><Icon name="message-square-plus" size={14} /></span> {tr(lang, "newThread")}
             </div>
             <div
               onClick={() => {
@@ -3204,7 +3383,7 @@ function WorkspaceTabs() {
               onMouseEnter={interactions.dangerItemEnter}
               onMouseLeave={interactions.menuItemLeave}
             >
-              ✕ {tr(lang, "closeWorkspace")}
+              <span style={style.menuIcon}><Icon name="x" size={14} /></span> {tr(lang, "closeWorkspace")}
             </div>
           </div>,
           document.body,

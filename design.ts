@@ -628,12 +628,40 @@ export const style = {
   } as CSSProperties,
 
   menuItemDanger: {
+    display: "flex",
+    alignItems: "center",
+    gap: ds.gaps.menu,
     padding: "7px 10px",
     borderRadius: ds.radii.sm,
     fontSize: ds.typography.sizes.menu,
     color: ds.colors.dangerText,
     cursor: "pointer",
     whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  menuIcon: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 16,
+    height: 16,
+    flexShrink: 0,
+  } as CSSProperties,
+
+  menuHeader: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    padding: "4px 10px 2px",
+    fontSize: ds.typography.sizes.tiny,
+    color: ds.colors.textMuted,
+    whiteSpace: "nowrap",
+  } as CSSProperties,
+
+  quickHintRow: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
   } as CSSProperties,
 
   langRow: {
