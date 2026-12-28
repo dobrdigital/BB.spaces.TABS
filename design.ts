@@ -201,7 +201,16 @@ ${jetbrainsMonoCss}
 /* Compact strip on narrow windows (mobile APK / small web widths): inactive
    tabs collapse to status dot + count, the active tab keeps its label. */
 @media (max-width: 640px) {
-  [data-tabs-scroller] [role="tab"]:not(.tabs-top-active-tab) .tabs-top-pill-label { display: none !important; }
+  /* Compact strip on narrow windows / Android APK: inactive tabs keep the
+     first 5 characters of the workspace name next to the dot/count, so equal
+     workspace names stay distinguishable. */
+  [data-tabs-scroller] [role="tab"]:not(.tabs-top-active-tab) .tabs-top-pill-label {
+    display: block !important;
+    max-width: 5ch !important;
+    min-width: 5ch !important;
+    overflow: hidden !important;
+    text-overflow: clip !important;
+  }
   [data-tabs-scroller] [role="tab"]:not(.tabs-top-active-tab) { padding-left: 4px !important; padding-right: 4px !important; gap: 4px !important; }
 }
 .tabs-top-tab:focus-visible {
