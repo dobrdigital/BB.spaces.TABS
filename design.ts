@@ -17,6 +17,7 @@ export const palette = [
 export const ds = {
   sizes: {
     barHeight: 38,
+    barHeightTouch: 44,
     barBorderWidth: 2,
     pillHeight: 26,
     pillActiveHeight: 32,
@@ -165,16 +166,19 @@ export const ds = {
 // hides the tab strip scrollbar and defines the sidebar badge + pulse.
 export const globalCss = `
 ${jetbrainsMonoCss}
+:root { --tabs-bar-height: ${ds.sizes.barHeight}px; }
+@media (pointer: coarse) { :root { --tabs-bar-height: ${ds.sizes.barHeightTouch}px; } }
 #root {
   /* BB already handles env(safe-area-inset-top) inside its own layout/header;
      adding it here too (while the bar itself starts at the safe-area inset)
      created an extra status-bar-sized gap above the app on Android. Shift the
-     shell by the bar height only; the bar still sits at top: safe-area-inset. */
-  --bb-shell-height: calc(100dvh - ${ds.sizes.barHeight}px) !important;
-  height: calc(100% - ${ds.sizes.barHeight}px) !important;
+     shell by the bar height only; the bar still sits at top: safe-area-inset.
+     --tabs-bar-height is 38px on desktop and 44px on touch (larger targets). */
+  --bb-shell-height: calc(100dvh - var(--tabs-bar-height)) !important;
+  height: calc(100% - var(--tabs-bar-height)) !important;
   /* transform keeps bb's fixed-position sidebar inside the shifted root,
      so the sidebar header (project picker / new thread) moves down too */
-  transform: translateY(${ds.sizes.barHeight}px);
+  transform: translateY(var(--tabs-bar-height));
 }
 /* One font everywhere in the plugin UI (loaded from Google Fonts). */
 [data-tabs-bar], [data-tabs-bar] *, [data-tabs-popup], [data-tabs-popup] *,
@@ -207,7 +211,10 @@ ${jetbrainsMonoCss}
 /* Touch/pen hit areas: icon buttons fill the bar (30x38px), tabs get a
    transparent pseudo-element extending their tap area to the full bar height. */
 @media (pointer: coarse) {
-  .tabs-top-icon-btn { width: 30px !important; height: 38px !important; }
+  [data-tabs-bar] { gap: 4px !important; padding-left: 6px !important; padding-right: 6px !important; }
+  /* 44x44dp physical hit area; negative margins keep the 36dp layout pitch
+     so the tab strip keeps the same visible width. */
+  .tabs-top-icon-btn { width: ${ds.sizes.barHeightTouch}px !important; height: ${ds.sizes.barHeightTouch}px !important; margin-left: -4px !important; margin-right: -4px !important; }
   .tabs-top-tab { -webkit-touch-callout: none; }
   .tabs-top-tab > * { position: relative; z-index: 1; }
   .tabs-top-tab::before {
@@ -215,8 +222,8 @@ ${jetbrainsMonoCss}
     position: absolute;
     left: -2px;
     right: -2px;
-    top: -8px;
-    bottom: -8px;
+    top: -10px;
+    bottom: -10px;
     z-index: 0;
   }
 }
@@ -303,7 +310,7 @@ export const style = {
     top: "env(safe-area-inset-top, 0px)",
     left: 0,
     right: 0,
-    height: ds.sizes.barHeight,
+    height: `var(--tabs-bar-height, ${ds.sizes.barHeight}px)`,
     boxSizing: "border-box",
     zIndex: ds.zIndex.bar,
     display: "flex",
@@ -480,10 +487,10 @@ export const style = {
     position: "fixed",
     zIndex: ds.zIndex.popup,
     left: "50%",
-    top: 54,
+    top: `calc(env(safe-area-inset-top, 0px) + var(--tabs-bar-height, ${ds.sizes.barHeight}px) + 8px)`,
     transform: "translateX(-50%)",
     width: "min(560px, calc(100vw - 24px))",
-    maxHeight: "min(66vh, calc(100dvh - 72px))",
+    maxHeight: `min(66vh, calc(100dvh - env(safe-area-inset-top, 0px) - var(--tabs-bar-height, ${ds.sizes.barHeight}px) - 16px))`,
     display: "flex",
     flexDirection: "column",
     boxSizing: "border-box",

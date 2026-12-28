@@ -11,6 +11,7 @@ import { definePluginApp, experimental_showErrorToast, experimental_useProviders
 import type { rpcContract } from "./server";
 import { Component, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { idleTouchState, reduceTouch, TOUCH_CONFIG, type TouchEffect, type TouchEvent as TouchGestureEvent, type TouchState, type TouchTarget } from "./touchGesture";
 import { ds, dropLineShadow, globalCss, interactions, menuItemStyle, palette, pendingBadge, pillStyle, statusDotBase, statusDotInner, style, swatchStyle, threadDotColor } from "./design";
 
 const STORAGE_KEY = "tabs-top.activeEnv";
@@ -504,18 +505,14 @@ function WorkspaceTabs() {
   const [, setClockTick] = useState(0);
   const [dragEnv, setDragEnv] = useState<string | null>(null);
   const [dragTarget, setDragTarget] = useState<{ envId: string; after: boolean } | null>(null);
-  const touchDragRef = useRef<{
-    envId: string;
-    pointerId: number;
-    startX: number;
-    startY: number;
-    dragging: boolean;
-    timer: number | null;
-    el: HTMLElement;
-  } | null>(null);
-  const touchTargetRef = useRef<{ envId: string; after: boolean } | null>(null);
+  const touchStateRef = useRef<TouchState>(idleTouchState);
+  const touchTimerRef = useRef<number | null>(null);
+  const touchElRef = useRef<HTMLElement | null>(null);
   const suppressClickUntilRef = useRef(0);
   const suppressContextUntilRef = useRef(0);
+  const autoScrollDirRef = useRef(0);
+  const autoScrollRafRef = useRef<number | null>(null);
+  const touchDispatchRef = useRef<(event: TouchGestureEvent) => void>(() => {});
   const touchActionsRef = useRef<{
     pinnedIds: string[];
     reorderTabs: (draggedId: string, targetId: string, after: boolean) => void;
@@ -1068,122 +1065,142 @@ function WorkspaceTabs() {
 
   touchActionsRef.current = { pinnedIds, reorderTabs };
 
+  // Apply the pure touch-gesture FSM effects to React state / DOM.
+  touchDispatchRef.current = (ev: TouchGestureEvent) => {
+    const prev = touchStateRef.current;
+    const { state: next, effects } = reduceTouch(prev, ev, TOUCH_CONFIG);
+    touchStateRef.current = next;
+    if (prev.phase === "pressing" && next.phase !== "pressing" && touchTimerRef.current != null) {
+      window.clearTimeout(touchTimerRef.current);
+      touchTimerRef.current = null;
+    }
+    for (const eff of effects as TouchEffect[]) {
+      if (eff.type === "start-drag") {
+        setDragEnv(eff.envId);
+        setDragTarget(null);
+        try {
+          touchElRef.current?.setPointerCapture(next.pointerId ?? 0);
+        } catch {
+          // synthetic/unsupported capture: global listeners still handle it
+        }
+        try {
+          navigator.vibrate?.(15);
+        } catch {
+          // vibration optional
+        }
+      } else if (eff.type === "update-target") {
+        setDragTarget(eff.target ? { envId: eff.target.id, after: eff.target.after } : null);
+      } else if (eff.type === "suppress") {
+        suppressClickUntilRef.current = Date.now() + eff.clickMs;
+        suppressContextUntilRef.current = Date.now() + eff.contextMs;
+      } else if (eff.type === "reorder") {
+        touchActionsRef.current.reorderTabs(eff.movedId, eff.targetId, eff.after);
+      }
+    }
+    if (prev.phase === "dragging" && next.phase !== "dragging") {
+      setDragEnv(null);
+      setDragTarget(null);
+      autoScrollDirRef.current = 0;
+      if (autoScrollRafRef.current != null) {
+        cancelAnimationFrame(autoScrollRafRef.current);
+        autoScrollRafRef.current = null;
+      }
+      try {
+        touchElRef.current?.releasePointerCapture(prev.pointerId ?? 0);
+      } catch {
+        // ignore
+      }
+      touchElRef.current = null;
+    }
+  };
+
   // Touch/pen drag-reorder: long-press a tab for 380ms, then drag it over
   // another tab of the same group (HTML5 DnD is not available on mobile).
   const startTouchDrag = (envId: string, e: ReactPointerEvent<HTMLDivElement>) => {
-    if (touchDragRef.current) return;
-    const el = e.currentTarget;
+    if (touchStateRef.current.phase !== "idle") return;
+    touchElRef.current = e.currentTarget;
     const pointerId = e.pointerId;
-    const record = {
-      envId,
-      pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      dragging: false,
-      timer: null as number | null,
-      el,
-    };
-    record.timer = window.setTimeout(() => {
-      if (touchDragRef.current !== record) return;
-      record.dragging = true;
-      record.timer = null;
-      suppressClickUntilRef.current = Date.now() + 700;
-      suppressContextUntilRef.current = Date.now() + 1500;
-      try {
-        el.setPointerCapture(pointerId);
-      } catch {
-        // synthetic/unsupported capture: global listeners still handle it
-      }
-      try {
-        navigator.vibrate?.(15);
-      } catch {
-        // vibration optional
-      }
-      setDragEnv(envId);
-      touchTargetRef.current = null;
-      setDragTarget(null);
-    }, 380);
-    touchDragRef.current = record;
+    touchDispatchRef.current({ type: "down", envId, pointerId, x: e.clientX, y: e.clientY });
+    if (touchTimerRef.current != null) window.clearTimeout(touchTimerRef.current);
+    touchTimerRef.current = window.setTimeout(() => {
+      touchTimerRef.current = null;
+      touchDispatchRef.current({ type: "long-press", pointerId });
+    }, TOUCH_CONFIG.longPressMs);
   };
 
   useEffect(() => {
-    const onMove = (e: PointerEvent) => {
-      const st = touchDragRef.current;
-      if (!st || e.pointerId !== st.pointerId) return;
-      if (!st.dragging) {
-        if (Math.hypot(e.clientX - st.startX, e.clientY - st.startY) > 10) {
-          if (st.timer !== null) {
-            window.clearTimeout(st.timer);
-            st.timer = null;
-          }
-          touchDragRef.current = null; // let native horizontal scrolling win
+    const ensureAutoScroll = () => {
+      if (autoScrollRafRef.current != null) return;
+      const step = () => {
+        const dir = autoScrollDirRef.current;
+        const sc = scrollerRef.current;
+        if (!dir || !sc || touchStateRef.current.phase !== "dragging") {
+          autoScrollRafRef.current = null;
+          return;
         }
+        const max = Math.max(0, sc.scrollWidth - sc.clientWidth);
+        sc.scrollLeft = Math.max(0, Math.min(max, sc.scrollLeft + dir * 8));
+        autoScrollRafRef.current = requestAnimationFrame(step);
+      };
+      autoScrollRafRef.current = requestAnimationFrame(step);
+    };
+    const findTouchTarget = (x: number, y: number, envId: string): TouchTarget => {
+      const sc = scrollerRef.current;
+      if (!sc) return null;
+      const sr = sc.getBoundingClientRect();
+      if (y < sr.top - 28 || y > sr.bottom + 28) return null;
+      const { pinnedIds: pins } = touchActionsRef.current;
+      const stPinned = pins.includes(envId);
+      const tabs = Array.from(sc.querySelectorAll<HTMLElement>('[role="tab"][data-env]'));
+      for (const t of tabs) {
+        const id = t.dataset.env;
+        if (!id || id === envId) continue;
+        if (pins.includes(id) !== stPinned) continue;
+        const r = t.getBoundingClientRect();
+        if (x >= r.left - 4 && x <= r.right + 4) {
+          return { id, after: x > r.left + r.width / 2 };
+        }
+      }
+      return null;
+    };
+    const onMove = (e: PointerEvent) => {
+      const st = touchStateRef.current;
+      if (st.phase === "idle" || e.pointerId !== st.pointerId) return;
+      if (st.phase === "pressing") {
+        touchDispatchRef.current({ type: "move", pointerId: e.pointerId, x: e.clientX, y: e.clientY, target: null });
         return;
       }
       e.preventDefault();
       const sc = scrollerRef.current;
       if (!sc) return;
       const sr = sc.getBoundingClientRect();
-      if (e.clientX < sr.left + 26) sc.scrollLeft = Math.max(0, sc.scrollLeft - 10);
-      else if (e.clientX > sr.right - 26) sc.scrollLeft = Math.min(sc.scrollWidth - sc.clientWidth, sc.scrollLeft + 10);
-      const { pinnedIds: pins } = touchActionsRef.current;
-      const stPinned = pins.includes(st.envId);
-      const tabs = Array.from(sc.querySelectorAll<HTMLElement>('[role="tab"][data-env]'));
-      let target: HTMLElement | null = null;
+      if (e.clientX < sr.left + 18) autoScrollDirRef.current = -1;
+      else if (e.clientX > sr.right - 18) autoScrollDirRef.current = 1;
+      else autoScrollDirRef.current = 0;
+      if (autoScrollDirRef.current !== 0) ensureAutoScroll();
       const insideStrip = e.clientY >= sr.top - 28 && e.clientY <= sr.bottom + 28;
-      if (insideStrip) {
-        for (const t of tabs) {
-          const id = t.dataset.env;
-          if (!id || id === st.envId) continue;
-          if (pins.includes(id) !== stPinned) continue;
-          const r = t.getBoundingClientRect();
-          if (e.clientX >= r.left - 4 && e.clientX <= r.right + 4) {
-            target = t;
-            break;
-          }
-        }
-      }
-      if (target) {
-        const id = target.dataset.env!;
-        const r = target.getBoundingClientRect();
-        const after = e.clientX > r.left + r.width / 2;
-        const prev = touchTargetRef.current;
-        if (!prev || prev.envId !== id || prev.after !== after) {
-          touchTargetRef.current = { envId: id, after };
-          setDragTarget({ envId: id, after });
-        }
-      } else if (touchTargetRef.current) {
-        touchTargetRef.current = null;
-        setDragTarget(null);
-      }
+      const found = insideStrip ? findTouchTarget(e.clientX, e.clientY, st.envId ?? "") : null;
+      // Sticky drop target: while the finger stays inside the strip, keep the
+      // last target if auto-scroll shifts tabs out from under the finger or
+      // the finger is in a gap. Clear only when leaving the strip.
+      const target = found ?? (insideStrip ? touchStateRef.current.target : null);
+      touchDispatchRef.current({
+        type: "move",
+        pointerId: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        target,
+      });
     };
     const finish = (e: PointerEvent, cancelled: boolean) => {
-      const st = touchDragRef.current;
-      if (!st || e.pointerId !== st.pointerId) return;
-      if (st.timer !== null) {
-        window.clearTimeout(st.timer);
-        st.timer = null;
-      }
-      if (st.dragging) {
-        suppressClickUntilRef.current = Date.now() + 700;
-        suppressContextUntilRef.current = Date.now() + 1500;
-        try {
-          st.el.releasePointerCapture(st.pointerId);
-        } catch {
-          // ignore
-        }
-        const target = touchTargetRef.current;
-        if (!cancelled && target) touchActionsRef.current.reorderTabs(st.envId, target.envId, target.after);
-        setDragEnv(null);
-        setDragTarget(null);
-        touchTargetRef.current = null;
-      }
-      touchDragRef.current = null;
+      const st = touchStateRef.current;
+      if (st.phase === "idle" || e.pointerId !== st.pointerId) return;
+      touchDispatchRef.current({ type: cancelled ? "cancel" : "up", pointerId: e.pointerId });
     };
     const onUp = (e: PointerEvent) => finish(e, false);
     const onCancel = (e: PointerEvent) => finish(e, true);
     const onTouchMove = (e: TouchEvent) => {
-      if (touchDragRef.current?.dragging && e.cancelable) e.preventDefault();
+      if (touchStateRef.current.phase === "dragging" && e.cancelable) e.preventDefault();
     };
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onUp);
@@ -1194,8 +1211,15 @@ function WorkspaceTabs() {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("touchmove", onTouchMove);
-      const st = touchDragRef.current;
-      if (st?.timer != null) window.clearTimeout(st.timer);
+      if (touchTimerRef.current != null) {
+        window.clearTimeout(touchTimerRef.current);
+        touchTimerRef.current = null;
+      }
+      if (autoScrollRafRef.current != null) {
+        cancelAnimationFrame(autoScrollRafRef.current);
+        autoScrollRafRef.current = null;
+      }
+      touchStateRef.current = idleTouchState;
     };
   }, []);
 

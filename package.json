@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-tabs-top",
-  "version": "1.5.11",
+  "version": "1.5.12",
   "type": "module",
   "keywords": [
     "bb-plugin"
@@ -31,6 +31,6 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit --jsx react-jsx --esModuleInterop --moduleResolution bundler --module esnext --target es2022 --skipLibCheck --lib es2022,dom,dom.iterable app.tsx server.ts",
-    "test": "bb plugin build . && node --test tests/*.test.mjs"
+    "test": "bb plugin build . && tsc touchGesture.ts --outDir .test-dist --target es2022 --module esnext --moduleResolution bundler --skipLibCheck --strict && node --test tests/*.test.mjs"
   }
 }

@@ -1,3 +1,5 @@
 node_modules/
 dist/
 *.bak-*
+.test-dist/
+tests/android/artifacts/
